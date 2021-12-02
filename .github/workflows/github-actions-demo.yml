@@ -7,14 +7,15 @@ jobs:
   update-release-tag:
     runs-on: ubuntu-latest
     steps:
-      - shell: bash
-        run: |
-          echo "${{ github.event.release.tag_name }}" >> release_tag.txt
-      - name: Save release_tag.txt
-        uses: actions/upload-artifact@v2
+      - uses: actions/checkout@v2
+      - run: echo "${{ github.event.release.tag_name }}" >> release_tag.txt
+      - run: echo "${{ github.run_number }}" >> release_number.txt
+      - uses: stefanzweifel/git-auto-commit-action@v4
         with:
-          name: release_tag
-          path: release_tag.txt
+          commit_message: "Updated release tag and number"
+          commit_user_name: github_actions 
+          commit_user_email: github_actions
+          commit_author: github_actions
       
 
 
