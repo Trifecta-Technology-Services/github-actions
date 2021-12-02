@@ -1,9 +1,9 @@
 name: GitHub Actions Demo
 
 on:
-  push:
-    branches: ["main"]
-    paths: ["./"]
+push:
+  branches: ["main"]
+  paths: ["./"]
 
 jobs:
 
