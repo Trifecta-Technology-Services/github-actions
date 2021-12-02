@@ -13,9 +13,9 @@ jobs:
       - uses: stefanzweifel/git-auto-commit-action@v4
         with:
           commit_message: "Updated release tag and number"
-          commit_user_name: github_actions 
-          commit_user_email: github_actions
-          commit_author: github_actions
+          commit_user_name: James Gould 
+          commit_user_email: gould.james@icloud.com
+          commit_author: James Gould <gould.james@icloud.com>
       
 
 
