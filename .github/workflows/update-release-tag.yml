@@ -1,0 +1,11 @@
+name: UPDATE RELEASE TAG
+
+on:
+  release:
+    types: [created]
+
+jobs:
+  update-release-tag:
+    runs-on: ubuntu-latest
+    steps:
+      -run: echo "${{ github.event.release.tag_name }}" >> release_tag
