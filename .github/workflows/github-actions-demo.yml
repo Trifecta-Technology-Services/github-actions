@@ -8,14 +8,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v2
-      - run: echo "${{ github.event.release.tag_name }}" >> release_tag.txt
-      - run: echo "${{ github.run_number }}" >> release_number.txt
-      - uses: stefanzweifel/git-auto-commit-action@v4
-        with:
-          commit_message: "Updated release tag and number"
-          commit_user_name: James Gould 
-          commit_user_email: gould.james@icloud.com
-          commit_author: James Gould <gould.james@icloud.com>
+      # - run: echo "${{ github.event.release.tag_name }}" >> release_tag.txt
+      - run: echo "${{ github.run_number }}" >> build_number.txt"
+      - run: |
+          git config --global user.name "${{ github.actor }}"
+          git config --global user.email "${{ github.actor }}"
+          git commit -am "Updated build_number"
+          git push
+      # - uses: stefanzweifel/git-auto-commit-action@v4
+      #   with:
+      #     commit_message: "Updated release tag and number"
+      #     commit_user_name: James Gould 
+      #     commit_user_email: gould.james@icloud.com
+      #     commit_author: James Gould <gould.james@icloud.com>
       
 
 
