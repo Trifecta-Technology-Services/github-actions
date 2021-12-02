@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       # - run: echo "${{ github.event.release.tag_name }}" >> release_tag.txt
-      - run: echo "${{ github.run_number }}" >> build_number.txt"
+      - run: echo "${{ github.run_number }}" >> build_number.txt
       - run: |
           git config --global user.name "${{ github.actor }}"
           git config --global user.email "${{ github.actor }}"
