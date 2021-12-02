@@ -1,17 +1,21 @@
 name: GitHub Actions Demo
 
 on: [push]
-  branches: ["main"]
-  paths: ["./"]
 
 jobs:
 
   update-release-tag:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "${{ github.event.release.tag_name }}" >> release_tag
-      - run: echo "${{ github.run_number }}" >> release_number
-      - run: git commit -m "Updated release tag and number"
+      - shell: bash
+        run: |
+          echo "${{ github.event.release.tag_name }}" >> release_tag.txt
+      - name: Save release_tag.txt
+        uses: actions/upload-artifact@v2
+        with:
+          name: release_tag
+          path: release_tag.txt
+      
 
 
 
