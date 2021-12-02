@@ -3,12 +3,12 @@ name: UPDATE RELEASE TAG
 on:
   release:
     types: [created]
-    paths: "./"
+    paths: "${{ github.workspace }}"
 
 jobs:
   update-release-tag:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "${{github.event.release.tag_name}}" >> release_tag
-      - run: echo "${{github.run_number}}" >> release_number
+      - run: echo "${{ github.event.release.tag_name }}" >> release_tag
+      - run: echo "${{ github.run_number }}" >> release_number
       - run: git commit -m "Updated release tag and number"
