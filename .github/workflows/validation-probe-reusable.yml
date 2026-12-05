@@ -1,0 +1,64 @@
+# TEMPORARY. Probe for one question: does claude-code-action's workflow validation accept a
+# reusable workflow called from ANOTHER repository? Called by gouldjames/trifectatech.co.uk's
+# .github/workflows/validation-probe.yml. Delete both together once the answer is recorded.
+#
+# Background: validation is enforced server-side at Anthropic's app-token exchange (error code
+# workflow_not_found_on_default_branch). It reads the OIDC job_workflow_ref claim, which for a
+# reusable workflow names the callee, not the caller. Measured in
+# gouldjames/trifectatech.co.uk#17 for a SAME-repo callee: it was checked and refused. Whether a
+# cross-repo callee is treated the same is what this probe measures.
+name: Validation probe (cross-repo)
+on:
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+jobs:
+  probe:
+    name: Cross-repo validation probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout the caller's pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Ask Claude for one word
+        id: probe
+        uses: anthropics/claude-code-action@049c5bbf3a632cd986fcde8672f2286fd14b0589 # v1.0.294
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Cheapest possible run: no tools at all, one word back. The answer is not the point;
+          # whether the action agrees to start is.
+          claude_args: |
+            --model claude-haiku-5-5
+            --permission-mode default
+            --disable-slash-commands
+            --setting-sources user
+            --disallowedTools "Bash,Edit,Write,Read,Grep,Glob,Agent,Skill,NotebookEdit,WebFetch,WebSearch"
+          prompt: |
+            Reply with the single word OK. Use no tool.
+
+      - name: Say what happened, and fail if the action was skipped
+        if: ${{ !cancelled() }}
+        env:
+          CONCLUSION: ${{ steps.probe.outputs.conclusion }}
+          OUTCOME: ${{ steps.probe.outcome }}
+        run: |
+          set -euo pipefail
+          echo "PROBE RESULT: outcome=${OUTCOME:-unset} conclusion=${CONCLUSION:-empty}"
+          if [ "$OUTCOME" = success ] && [ -n "$CONCLUSION" ]; then
+            echo "PROBE VERDICT: the action RAN. A cross-repo reusable workflow passes validation,"
+            echo "so the shared-workflow plan is viable."
+            exit 0
+          fi
+          # A skipped action leaves the step green, so this job must fail on its own to be readable.
+          echo "PROBE VERDICT: the action DID NOT RUN through a cross-repo reusable workflow."
+          echo "Read the warning on the step above for what it wanted."
+          exit 1
