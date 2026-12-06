@@ -773,9 +773,11 @@ jobs:
               why="the review step did not run (${OUTCOME:-outcome not recorded}), so no audit was attempted: an"
               why="$why earlier step of this job failed. Read the log of the first red step above."
             elif [ -z "$CONCLUSION" ]; then
-              why="claude-code-action ended without running Claude. It refuses to run when the shared workflow this"
-              why="$why job comes from differs from the copy on that repository's default branch: see the warning on"
-              why="$why the step above. Review this pull request's security by hand."
+              why="claude-code-action ended without running Claude. It refuses to run when the workflow driving"
+              why="$why it differs from the copy on its own default branch, and that covers both the caller in the"
+              why="$why repository under review and this shared workflow, so a pull request that edits either one"
+              why="$why gets no review of itself. See the warning on the step above. Review this pull request's"
+              why="$why security by hand."
             else
               why="Claude finished ($CONCLUSION) without posting a security summary for this commit. The step"
               why="$why \"List what the audit ran and what was refused\" above says what it ran and what the"
