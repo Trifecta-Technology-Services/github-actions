@@ -89,9 +89,17 @@ Consequences, each measured in `gouldjames/trifectatech.co.uk` while the workflo
    Measured in PR #20: a caller pinned to `gouldjames/github-actions/.github/workflows/...@main` started the
    action normally (`conclusion=success`). Run `47558556583`.
 
-So: a pull request **here** that changes `code-review.yml` or `security-review.yml` gets no review on whatever
-repository happens to open a pull request while it is open, until it is merged to this default branch. That is
-the one place the trap still bites, and it is now one repository instead of seven.
+5. The check covers the **caller as well**. Measured in run `47643177329`: the callee at `@main` was
+   byte-identical to this repository's default branch — the merge had landed 70 seconds earlier — and the
+   caller in the repository under review was the only file that differed from *its* default branch. The action
+   was refused all the same: "The workflow file must exist and have identical content to the version on the
+   repository's default branch." So a pull request that edits nothing but its own thin caller still gets no
+   review of itself. PR #20's green result does not contradict this; it touched no workflow file at all.
+
+So the trap still bites in two places, and both are now small. A pull request **here** that changes
+`code-review.yml` or `security-review.yml` leaves every repository unreviewed until it is merged to this
+default branch — one repository instead of seven. And a pull request that edits a caller gets no review of
+itself — but a caller is about 50 lines that change almost never, instead of an 850-line audit.
 
 Pin a caller to this repository's **default branch**, `@main`. The probe could not tell whether the service
 compares a cross-repo callee against that repository's default branch or skips the check for cross-repo refs
@@ -174,6 +182,7 @@ Those are the contexts to require in branch protection. Neither workflow's own `
 | `47557160192` | Validation covers the called reusable workflow. |
 | `47558182056` | Unresolvable cross-repo callee is a startup failure: no jobs at all. |
 | `47558556583` | A cross-repo callee pinned to the shared repository's `main` passes validation and runs. |
+| `47643177329` | The whole shared workflow runs from a consumer, and the validation covers the caller too: callee identical to this default branch, caller edited, action refused, gate red in 29 seconds. |
 
 A background subagent that outlives Claude's turn is killed, which looks like an audit stalling part-way.
 `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"` in the job's env is what stops that. It is set in both workflows.
