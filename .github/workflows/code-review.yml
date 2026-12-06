@@ -426,9 +426,10 @@ jobs:
             exit 0
           fi
           if [ -z "$CONCLUSION" ]; then
-            why="claude-code-action ended without running Claude. It refuses to run when the shared workflow this"
-            why="$why job comes from differs from the copy on that repository's default branch: see the warning on"
-            why="$why the step above. Review this pull request by hand."
+            why="claude-code-action ended without running Claude. It refuses to run when the workflow driving it"
+            why="$why differs from the copy on its own default branch, and that covers both the caller in the"
+            why="$why repository under review and this shared workflow, so a pull request that edits either one"
+            why="$why gets no review of itself. See the warning on the step above. Review this pull request by hand."
           else
             why="Claude finished ($CONCLUSION) without posting a review summary for this commit. Read the log of the"
             why="$why step above, then re-run this job."
