@@ -1,0 +1,161 @@
+# The shared review workflows, and the traps in them
+
+Claude's code review and security review, as two reusable workflows. Every repository that runs them calls
+these files instead of holding a copy. Notes below are measured behaviour, with run IDs, not documentation
+copied from anywhere.
+
+## The workflows
+
+| File | What it is |
+| --- | --- |
+| `code-review.yml` | Ordinary code review of a pull request's diff. Repo-specific rules come from the calling repository's `.github/code-review/review-instructions.txt`. |
+| `security-review.yml` | Full security audit of a pull request, using the `cloudflare/security-audit-skill` six-phase workflow. Repo-specific rules come from the calling repository's `.github/security-review/scan-instructions.txt`. |
+
+Both are `on: workflow_call` only. Neither runs on a pull request here.
+
+## Calling them
+
+A caller is thin on purpose. Everything that is not particular to one repository belongs here.
+
+```yaml
+name: Security Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  security-review:
+    name: Security Review
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+      id-token: write
+    uses: gouldjames/github-actions/.github/workflows/security-review.yml@main
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+`code-review.yml` is called the same way, without `actions: read`.
+
+What stays in the calling repository, and only there:
+
+- `.github/security-review/scan-instructions.txt` — what the repository is, who can attack it, what to look
+  for, what to leave out.
+- `.github/code-review/review-instructions.txt` — what the repository is, which documents hold its rules, what
+  to check.
+- The triggers, the concurrency group and the calling job's `permissions`, in the caller itself.
+
+What stays here: the audit and the review, their permission rules, the pinned action and skill SHAs, the budget,
+and the gates. Changing the review everywhere is one pull request here.
+
+Each calling repository still needs the Claude GitHub App installed and its own `CLAUDE_CODE_OAUTH_TOKEN`
+secret. A caller cannot pass a secret it does not have.
+
+## Who calls these
+
+Both workflows are called by `gouldjames/onlyfra.nz`, `gouldjames/Soundpost`,
+`gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`.
+
+`gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 5 above). It
+keeps its own copies of both workflows until one of the two repositories changes visibility.
+
+Repositories owned by the `triwizards` organization cannot call these either: a private reusable workflow is
+only callable within the same account. They call the matching pair in `triwizards/github-actions`, which holds
+the same two files.
+
+## Trap 1: a pull request that edits a review workflow cannot exercise it
+
+`claude-code-action` refuses to start when the workflow file driving it differs from the copy on the default
+branch. The check is **not** in the action: the action only classifies a 401 from Anthropic's app-token exchange
+carrying error code `workflow_not_found_on_default_branch`, then skips. The service decides, from the OIDC claims
+the run presents.
+
+Consequences, each measured in `gouldjames/trifectatech.co.uk` while the workflows still lived per-repository:
+
+1. Editing `security.yml` in a pull request meant that pull request's own audit never ran. There was no
+   workaround.
+2. It applies to a **called reusable workflow** too, not just the calling one, because the service reads the
+   `job_workflow_ref` claim — which for a reusable workflow names the callee. Measured in PR #17: caller
+   byte-identical to `main`, one word changed in the callee, action refused.
+3. So hiding a big workflow behind a thin caller in the *same* repository buys nothing.
+4. A **cross-repo** callee is the exception, and it is the useful one, and it is why these files are here.
+   Measured in PR #20: a caller pinned to `gouldjames/github-actions/.github/workflows/...@main` started the
+   action normally (`conclusion=success`). Run `47558556583`.
+
+So: a pull request **here** that changes `code-review.yml` or `security-review.yml` gets no review on whatever
+repository happens to open a pull request while it is open, until it is merged to this default branch. That is
+the one place the trap still bites, and it is now one repository instead of seven.
+
+Pin a caller to this repository's **default branch**, `@main`. The probe could not tell whether the service
+compares a cross-repo callee against that repository's default branch or skips the check for cross-repo refs
+entirely; `@main` is safe either way, because the content at the ref is the default branch's content by
+construction. A tag or SHA that lags the default branch is untested and could be refused. This is the one place
+where GitHub's usual advice — pin to a SHA — is the wrong advice.
+
+## Trap 2: a skipped action leaves a green check
+
+This is the dangerous one. When the action refuses, it emits a warning and exits **successfully**. The job goes
+green having audited nothing. Measured in PR #16, where neither probe file existed on `main`:
+`outcome=success conclusion=empty`, job green.
+
+A job whose work was skipped must therefore fail on its own. Both workflows here do that in a gate step, which
+errors when `steps.<id>.outputs.conclusion` is empty and says why.
+
+**That gate belongs in these files, never in a caller.** A caller cannot see the action's outputs, and a gate
+copied into seven callers is the duplication this repository exists to remove — but worse than that, a gate
+left out of a caller turns a silent skip into a pass in that repository, with nothing to notice it. Keep every
+gate and every allow/deny rule in the workflow that does the work.
+
+Related: `if: ${{ !cancelled() }}` on a reporting step is what lets it run after a failed step and explain the
+failure. Without it the step is skipped and the log says nothing useful.
+
+## Trap 3: `steps.<id>.outcome` and `outputs.conclusion` answer different questions
+
+- `steps.<id>.outcome` — did the step run at all? `success` even when the action skipped.
+- `steps.<id>.outputs.conclusion` — did Claude actually run? Empty when it did not.
+
+The gate needs both, or it reports the wrong reason. A failure in an *earlier* step of the job shows up as a
+non-`success` outcome, which is a different message from a validation refusal.
+
+## Trap 4: a called workflow's permissions cannot exceed its caller's
+
+A reusable workflow asking for `id-token: write` gets a `startup_failure` — no jobs, no check runs, no log — if
+the calling job does not grant it. That is why every caller declares `permissions` on its calling job, and why
+the header of each workflow here lists what it asks for. A caller that grants less is not a red check; it is a
+run with nothing in it.
+
+## Trap 5: a public repository cannot call a private reusable workflow
+
+GitHub's rule is by the **caller's** visibility: a private caller may call a private or public workflow, a
+public caller only a public one. Granting the private repository's Actions access does not change that. A public
+repository therefore cannot use these workflows while this repository is private — it has to keep its own
+copies, or one of the two repositories has to change visibility.
+
+## Check names
+
+A called job's check is named `<the caller's job name> / <the called job's name>`:
+
+- `Security Review / Audit`
+- `Claude Code Review / Review`
+
+Those are the contexts to require in branch protection. Neither workflow's own `name:` reaches the check.
+
+## Evidence
+
+| Run | What it showed |
+| --- | --- |
+| `47548066940`, `47549044588`, `47551591130` | Three clean end-to-end audits. |
+| `47556669747` | Baseline: action skipped, job still green. |
+| `47557160192` | Validation covers the called reusable workflow. |
+| `47558182056` | Unresolvable cross-repo callee is a startup failure: no jobs at all. |
+| `47558556583` | A cross-repo callee pinned to the shared repository's `main` passes validation and runs. |
+
+A background subagent that outlives Claude's turn is killed, which looks like an audit stalling part-way.
+`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"` in the job's env is what stops that. It is set in both workflows.
