@@ -147,6 +147,14 @@ request is unreviewed, so review one by hand.
 Promoted on 06/12/2026, on James's say-so, from `trifecta-developer-tools-ext` — the only repository that had
 carried the guard. Its caller keeps the triggers and the permissions and no longer needs the condition.
 
+The clause can live here at all because `github.repository` inside a called workflow is the **caller's**
+repository, not this one. Measured in run `47643177329`, a run of these workflows from
+`gouldjames/trifectatech.co.uk`: `actions/checkout` there passes no `repository:`, so it takes
+`github.repository`, and the log reads `Syncing repository: gouldjames/trifectatech.co.uk`.
+`gouldjames/github-actions` appears nowhere in it. Worth stating because the other answer is not a small bug —
+the clause would be false on every pull request in every repository, and every review would skip to a green
+check.
+
 ## Trap 3: `steps.<id>.outcome` and `outputs.conclusion` answer different questions
 
 - `steps.<id>.outcome` — did the step run at all? `success` even when the action skipped.
