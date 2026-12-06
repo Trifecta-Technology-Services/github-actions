@@ -64,7 +64,10 @@ Both workflows are called by `gouldjames/onlyfra.nz`, `gouldjames/Soundpost`,
 `gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`.
 
 `gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 6 above). It
-keeps its own copies of both workflows until one of the two repositories changes visibility.
+keeps its own copies of both workflows. Making this repository public, or that one private, would end that, and
+both were put to James on 06/12/2026 and declined — so the copies are the settled arrangement, not a loose end.
+A change to `code-review.yml` or `security-review.yml` here has to be applied there by hand; its own
+`.github/workflows/README.md` says which parts of the files match and which do not.
 
 Repositories owned by the `triwizards` organization cannot call these either: a private reusable workflow is
 only callable within the same account. They call the matching pair in `triwizards/github-actions`, which holds
@@ -163,6 +166,9 @@ GitHub's rule is by the **caller's** visibility: a private caller may call a pri
 public caller only a public one. Granting the private repository's Actions access does not change that. A public
 repository therefore cannot use these workflows while this repository is private — it has to keep its own
 copies, or one of the two repositories has to change visibility.
+
+This is live in the `gouldjames` account: `gouldjames/hass-aqualisa` is public, so it keeps copies of the
+matching pair there. Both ways out were put to James on 06/12/2026 and declined, so that is settled.
 
 ## Check names
 
