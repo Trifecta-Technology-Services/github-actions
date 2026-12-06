@@ -63,7 +63,7 @@ secret. A caller cannot pass a secret it does not have.
 Both workflows are called by `gouldjames/onlyfra.nz`, `gouldjames/Soundpost`,
 `gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`.
 
-`gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 5 above). It
+`gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 6 above). It
 keeps its own copies of both workflows until one of the two repositories changes visibility.
 
 Repositories owned by the `triwizards` organization cannot call these either: a private reusable workflow is
@@ -131,7 +131,25 @@ the calling job does not grant it. That is why every caller declares `permission
 the header of each workflow here lists what it asks for. A caller that grants less is not a red check; it is a
 run with nothing in it.
 
-## Trap 5: a public repository cannot call a private reusable workflow
+## Trap 5: a permission rule may not contain a comma
+
+`--allowedTools` and `--disallowedTools` take "Comma or space-separated list of tool names", as `claude --help`
+puts it, and the split happens before the rules are parsed. So a rule like
+
+```
+Bash(gh pr view 42 --json title,body,baseRefName)
+```
+
+becomes four fragments — `Bash(gh pr view 42 --json title`, `body`, `baseRefName)` — and the rule it was meant
+to be never matches anything. Nothing warns you: the command is simply refused at review time, or, worse, a
+*deny* rule written that way silently stops denying. Write rules that need no comma. `code-review.yml` asks
+the review for `gh pr view <PR>`, which prints the title and the body, rather than a `--json` field list, for
+exactly this reason.
+
+Checking a change to either list is mechanical: split the value on commas and make sure every fragment has
+balanced parentheses.
+
+## Trap 6: a public repository cannot call a private reusable workflow
 
 GitHub's rule is by the **caller's** visibility: a private caller may call a private or public workflow, a
 public caller only a public one. Granting the private repository's Actions access does not change that. A public
