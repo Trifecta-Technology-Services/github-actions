@@ -60,8 +60,11 @@ secret. A caller cannot pass a secret it does not have.
 
 ## Who calls these
 
-Both workflows are called by `gouldjames/onlyfra.nz`, `gouldjames/Soundpost`,
-`gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`.
+Eleven repositories in this account call both workflows, as at 06/12/2026: `gouldjames/HomeAssistant`,
+`gouldjames/JavaSandbox`, `gouldjames/SwiftClip`, `gouldjames/SwiftMute`, `gouldjames/brake-lights`,
+`gouldjames/dkm`, `gouldjames/forgotPassword`, `gouldjames/onlyfra.nz`, `gouldjames/Soundpost`,
+`gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`. Every private, non-archived
+repository in the account that runs the reviews at all is on the list; a survey on that date found no other.
 
 `gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 6 above). It
 keeps its own copies of both workflows. Making this repository public, or that one private, would end that, and
@@ -126,6 +129,23 @@ gate and every allow/deny rule in the workflow that does the work.
 
 Related: `if: ${{ !cancelled() }}` on a reporting step is what lets it run after a failed step and explain the
 failure. Without it the step is skipped and the log says nothing useful.
+
+**The same mechanism one level up.** A job skipped by its own `if` also publishes a check, with conclusion
+`skipped`, and GitHub treats a skipped required check as satisfied. Measured in run `47510090934` on
+`gouldjames/dkm`: the condition was false, the job reported `steps=0` — it never started — and the check run
+came out `conclusion=skipped`. So a condition on a job is not a way to refuse a pull request. It is a way to
+let one through quietly.
+
+Both jobs here carry one anyway, for pull requests from forks. A fork's pull request gets none of the calling
+repository's secrets, so there is no token to review with, and `allow_fork_prs: "false"` means
+claude-code-action would end without running Claude however far the job got. Letting it start spends the whole
+setup — checkout, skill, wrappers, waiting for the other checks — and then reaches the gate, which has no fork
+case of its own: an empty conclusion makes it blame the default-branch validation, so the red it produces gives
+the wrong reason. Skipping the job early trades that for a green that claims nothing. Either way a fork's pull
+request is unreviewed, so review one by hand.
+
+Promoted on 06/12/2026, on James's say-so, from `trifecta-developer-tools-ext` — the only repository that had
+carried the guard. Its caller keeps the triggers and the permissions and no longer needs the condition.
 
 ## Trap 3: `steps.<id>.outcome` and `outputs.conclusion` answer different questions
 

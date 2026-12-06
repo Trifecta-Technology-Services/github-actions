@@ -90,11 +90,23 @@ jobs:
     # "Security Review / Audit". That is the context to require in branch protection; neither workflow's own name
     # reaches it.
     name: Audit
+    # Not on pull requests from forks. A fork's pull request gets none of the calling repository's secrets, so
+    # there is no token to review with, and this workflow passes allow_fork_prs: "false" to claude-code-action
+    # below, which therefore ends without running Claude. Stopping the job here instead saves a pointless run of
+    # the whole setup - checkout, skill, wrappers, waiting for the other checks - and stops the gate reporting
+    # the wrong reason: it has no fork case of its own, so an empty conclusion makes it blame the default-branch
+    # validation.
+    # The cost, accepted on 06/12/2026: a job skipped by a condition publishes its check as "skipped", which
+    # GitHub counts as a pass, so a fork's pull request reads green where it used to read red. It is unreviewed
+    # either way and only the colour changes. Review such a pull request's security by hand. See trap 2 in the
+    # README.
     # Not on drafts: they are reviewed once they are marked ready for review.
     # Not on runs Dependabot starts. Such a run gets only Dependabot secrets, so it has no token to review with.
     # github.actor is whoever started the run, not the pull request's author: a person's push to a Dependabot branch
     # does start this job.
-    if: ${{ github.actor != 'dependabot[bot]' && !github.event.pull_request.draft }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository
+            && github.actor != 'dependabot[bot]'
+            && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
