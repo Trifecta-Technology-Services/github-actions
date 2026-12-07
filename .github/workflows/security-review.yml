@@ -4,11 +4,10 @@ name: Security Review
 # skill (https://github.com/cloudflare/security-audit-skill, pinned to a commit below): a quick audit scoped to what
 # the pull request changes, in which a fresh agent tries to disprove every candidate before it becomes a finding.
 #
-# This is the one copy of the review. Every repository that runs it calls this file from its own thin
-# .github/workflows/security.yml, which holds the triggers, the concurrency group and the calling job's
-# permissions and nothing else. What is particular to a repository (what it is, who can attack it, what to look
-# for, what to leave out) stays there, in .github/security-review/scan-instructions.txt. Changing the review
-# everywhere is a change to this file.
+# A reusable workflow. A short caller, .github/workflows/security.yml, calls it and holds the triggers, the
+# concurrency group and the calling job's permissions and nothing else. What is particular to the repository under
+# review (what it is, who can attack it, what to look for, what to leave out) is in
+# .github/security-review/scan-instructions.txt. Changing the review is a change to this file.
 #
 # A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
 # actions: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that
@@ -46,10 +45,9 @@ name: Security Review
 #   summary for the head commit, when findings.json or the coverage ledger is missing or fails the skill's
 #   validator, and when the audit ended in neither of the skill's two terminal states. Claude writes findings.json
 #   after reading the pull request, so a green check means the review ran, not that nothing is wrong.
-#   It is also red when claude-code-action refuses to run because this file differs from the copy on this
-#   repository's default branch. Since this file lives here and not in the repository under review, an ordinary
-#   pull request there no longer trips that check; a pull request *here* that changes this file does, so the
-#   repository whose pull request it is gets no security review until the change is on this default branch.
+#   It is also red when claude-code-action refuses to run because the caller or this file differs from the copy
+#   on the default branch of the repository that holds it. So a pull request that changes either one gets no
+#   security review of itself.
 # - It doesn't run on drafts until they are marked ready, or on runs Dependabot starts. Retargeting a pull request
 #   doesn't review it again either: the earlier review stands until the next push. The note on the caller's
 #   triggers says why nothing reacts to an edit.
@@ -65,8 +63,8 @@ on:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         description: >-
-          The calling repository's Claude Code OAuth token. Passed explicitly rather than inherited: `inherit`
-          only reaches workflows in the same organization or enterprise, and these callers are not all in one.
+          The calling repository's Claude Code OAuth token. Passed by name rather than inherited, so the caller
+          states exactly which secret the review gets.
         required: true
 
 # The triggers and the concurrency group live in the caller. A newer push should cancel the whole run, which only
@@ -98,8 +96,7 @@ jobs:
     # validation.
     # The cost, accepted on 06/12/2026: a job skipped by a condition publishes its check as "skipped", which
     # GitHub counts as a pass, so a fork's pull request reads green where it used to read red. It is unreviewed
-    # either way and only the colour changes. Review such a pull request's security by hand. See trap 2 in the
-    # README.
+    # either way and only the colour changes. Review such a pull request's security by hand.
     # Not on drafts: they are reviewed once they are marked ready for review.
     # Not on runs Dependabot starts. Such a run gets only Dependabot secrets, so it has no token to review with.
     # github.actor is whoever started the run, not the pull request's author: a person's push to a Dependabot branch
@@ -580,7 +577,7 @@ jobs:
 
             ## The other review
 
-            Some repositories also run Claude Code Review, which reviews the same commit for everything, with
+            This repository may also run Claude Code Review, which reviews the same commit for everything, with
             security and privacy as a small part of a long checklist. It posts as claude[bot], as you do, under the
             heading "Claude review". When it has posted on this pull request, what it said is in EARLIER COMMENTS
             and EARLIER SUMMARIES. You go deeper on security and privacy alone, and you add to what is posted
@@ -786,10 +783,9 @@ jobs:
               why="$why earlier step of this job failed. Read the log of the first red step above."
             elif [ -z "$CONCLUSION" ]; then
               why="claude-code-action ended without running Claude. It refuses to run when the workflow driving"
-              why="$why it differs from the copy on its own default branch, and that covers both the caller in the"
-              why="$why repository under review and this shared workflow, so a pull request that edits either one"
-              why="$why gets no review of itself. See the warning on the step above. Review this pull request's"
-              why="$why security by hand."
+              why="$why it differs from the copy on its own default branch, and that covers both the caller and"
+              why="$why this reusable workflow, so a pull request that edits either one gets no review of itself."
+              why="$why See the warning on the step above. Review this pull request's security by hand."
             else
               why="Claude finished ($CONCLUSION) without posting a security summary for this commit. The step"
               why="$why \"List what the audit ran and what was refused\" above says what it ran and what the"
