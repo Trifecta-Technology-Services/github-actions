@@ -3,11 +3,11 @@ name: Claude Code Review
 # Thorough automatic review of a pull request, by claude[bot], on every push to it. Not reviewed: drafts until they
 # are marked ready, pull requests from forks, and runs Dependabot starts.
 #
-# This is the one copy of the review. Every repository that runs it calls this file from its own thin
-# .github/workflows/claude-code-review.yml, which holds the triggers, the concurrency group and the calling job's
-# permissions and nothing else. What is particular to a repository (what it is, which documents hold its rules,
-# what to check) stays there, in .github/code-review/review-instructions.txt, read from the base branch, so a pull
-# request is never reviewed under rules it changed itself.
+# A reusable workflow. A short caller, .github/workflows/claude-code-review.yml, calls it and holds the triggers,
+# the concurrency group and the calling job's permissions and nothing else. What is particular to the repository
+# under review (what it is, which documents hold its rules, what to check) is in
+# .github/code-review/review-instructions.txt, read from the base branch, so a pull request is never reviewed under
+# rules it changed itself.
 #
 # A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read and
 # id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that grants less than the
@@ -25,10 +25,9 @@ name: Claude Code Review
 # - It is read-only and runs no code from the repository: no builds, no tests, no scripts, no edits. The pinned
 #   actions below do run, and they are the pull request's own copies. The job holds CLAUDE_CODE_OAUTH_TOKEN.
 # - The check is green only when a summary for the head commit is on the pull request. It is red when the review
-#   fails, and when claude-code-action refuses to run because this file differs from the copy on this repository's
-#   default branch. Since this file lives here and not in the repository under review, an ordinary pull request
-#   there no longer trips that check; a pull request *here* that changes this file does, so the repository whose
-#   pull request it is gets no code review until the change is on this default branch.
+#   fails, and when claude-code-action refuses to run because the caller or this file differs from the copy on the
+#   default branch of the repository that holds it. So a pull request that changes either one gets no code review
+#   of itself.
 #
 # Needs: the Claude GitHub App installed on the calling repository, and its CLAUDE_CODE_OAUTH_TOKEN secret passed
 # in by the caller. Actions are pinned to commit SHAs, the same ones security-review.yml uses.
@@ -41,8 +40,8 @@ on:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         description: >-
-          The calling repository's Claude Code OAuth token. Passed explicitly rather than inherited: `inherit`
-          only reaches workflows in the same organization or enterprise, and these callers are not all in one.
+          The calling repository's Claude Code OAuth token. Passed by name rather than inherited, so the caller
+          states exactly which secret the review gets.
         required: true
 
 # The triggers and the concurrency group live in the caller. A newer push should cancel the whole run, which only
@@ -62,7 +61,7 @@ jobs:
     # validation.
     # The cost, accepted on 06/12/2026: a job skipped by a condition publishes its check as "skipped", which
     # GitHub counts as a pass, so a fork's pull request reads green where it used to read red. It is unreviewed
-    # either way and only the colour changes. Review such a pull request by hand. See trap 2 in the README.
+    # either way and only the colour changes. Review such a pull request by hand.
     # Not on drafts: they are reviewed once they are marked ready for review.
     # Not on runs Dependabot starts. Such a run gets only Dependabot secrets, so unless a repository has set
     # CLAUDE_CODE_OAUTH_TOKEN as one it has no token to review with, and the caller cannot pass what it cannot
@@ -251,7 +250,7 @@ jobs:
 
             Review this pull request thoroughly. Changes are merged on the strength of this review, so it must find
             real problems, not just skim the diff. REVIEW RULES says what the repository is, which documents hold
-            its rules, and what to check in it. Security is the first priority in every repository.
+            its rules, and what to check in it. Security is the first priority.
 
             ## Ground rules
 
@@ -328,8 +327,8 @@ jobs:
 
             ## Checklist
 
-            Work through every area of the checklist in REVIEW RULES that the pull request touches. These apply in
-            every repository as well, and come first:
+            Work through every area of the checklist in REVIEW RULES that the pull request touches. These apply as
+            well, and come first:
 
             **Security.** Whatever REVIEW RULES' checklist says, look at every change for: input from users, files,
             the network or other systems that reaches a query, a command, a file path, a URL fetch, a parser or
@@ -438,9 +437,9 @@ jobs:
           fi
           if [ -z "$CONCLUSION" ]; then
             why="claude-code-action ended without running Claude. It refuses to run when the workflow driving it"
-            why="$why differs from the copy on its own default branch, and that covers both the caller in the"
-            why="$why repository under review and this shared workflow, so a pull request that edits either one"
-            why="$why gets no review of itself. See the warning on the step above. Review this pull request by hand."
+            why="$why differs from the copy on its own default branch, and that covers both the caller and this"
+            why="$why reusable workflow, so a pull request that edits either one gets no review of itself. See the"
+            why="$why warning on the step above. Review this pull request by hand."
           else
             why="Claude finished ($CONCLUSION) without posting a review summary for this commit. Read the log of the"
             why="$why step above, then re-run this job."
