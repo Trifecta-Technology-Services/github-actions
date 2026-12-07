@@ -1,8 +1,8 @@
 # The shared review workflows, and the traps in them
 
-Claude's code review and security review, as two reusable workflows. Every repository that runs them calls
-these files instead of holding a copy. Notes below are measured behaviour, with run IDs, not documentation
-copied from anywhere.
+Claude's code review and security review, as two reusable workflows. Every private repository that runs them
+calls these files instead of holding a copy; a public one cannot, and holds exact copies ("Public repositories:
+exact copies" below). Notes below are measured behaviour, with run IDs, not documentation copied from anywhere.
 
 ## The workflows
 
@@ -66,15 +66,47 @@ Eleven repositories in this account call both workflows, as at 06/12/2026: `goul
 `gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`. Every private, non-archived
 repository in the account that runs the reviews at all is on the list; a survey on that date found no other.
 
-`gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 6 above). It
-keeps its own copies of both workflows. Making this repository public, or that one private, would end that, and
-both were put to James on 06/12/2026 and declined — so the copies are the settled arrangement, not a loose end.
-A change to `code-review.yml` or `security-review.yml` here has to be applied there by hand; its own
-`.github/workflows/README.md` says which parts of the files match and which do not.
+`gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 6 below). It
+holds exact copies instead: see the next section.
 
 Repositories owned by the `triwizards` organization cannot call these either: a private reusable workflow is
 only callable within the same account. They call the matching pair in `triwizards/github-actions`, which holds
 the same two files.
+
+## Public repositories: exact copies
+
+A public repository cannot call these (trap 6). It holds **byte-identical copies** of `security-review.yml` and
+`code-review.yml` in its own `.github/workflows/` instead, and its two callers are the ones above with a local
+path, which a public repository may call:
+
+```yaml
+    uses: ./.github/workflows/security-review.yml
+```
+
+As at 07/12/2026 that is `gouldjames/hass-aqualisa` alone. `gouldjames/trifecta-developer-tools-ext` needs the
+same the day it goes public, because its caller stops resolving then.
+
+Making this repository public would end the copying. James declined that on 06/12/2026 and again on 07/12/2026:
+publishing the review's rules is poor security, and this README names every private repository that calls them.
+So the copies stay, and **nothing public may say they are copies or name this repository**. The two workflows
+are worded to read the same here and there, and a public repository's callers, commits and pull requests
+describe the review as its own. Mention a public pull request from here in backticks, not as a link, so it gets
+no cross-reference from this repository.
+
+So a change to either workflow is a pull request here, the same one in `triwizards/github-actions`, and one on
+each public repository that copies the two files over unchanged. To check that they are in step, from a checkout
+of this repository:
+
+```bash
+for file in security-review.yml code-review.yml; do
+  gh api "repos/gouldjames/hass-aqualisa/contents/.github/workflows/$file" --jq .content | base64 -d \
+    | cmp - ".github/workflows/$file" && echo "$file: in step"
+done
+```
+
+A public repository's Dependabot leaves the two copies alone (`exclude-paths` in its `.github/dependabot.yml`),
+so their pinned actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull
+request that brings a new copy gets no review of itself.
 
 ## Trap 1: a pull request that edits a review workflow cannot exercise it
 
@@ -195,8 +227,9 @@ public caller only a public one. Granting the private repository's Actions acces
 repository therefore cannot use these workflows while this repository is private — it has to keep its own
 copies, or one of the two repositories has to change visibility.
 
-This is live in the `gouldjames` account: `gouldjames/hass-aqualisa` is public, so it keeps copies of the
-matching pair there. Both ways out were put to James on 06/12/2026 and declined, so that is settled.
+This is live in the `gouldjames` account: `gouldjames/hass-aqualisa` is public, so it holds exact copies of
+both workflows ("Public repositories: exact copies" above). Both ways out were put to James on 06/12/2026 and
+declined, and again on 07/12/2026, so that is settled.
 
 ## Check names
 
