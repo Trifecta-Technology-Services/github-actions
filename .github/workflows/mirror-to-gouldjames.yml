@@ -1,0 +1,59 @@
+name: Mirror to gouldjames
+
+# The two reviews live here, and this repository is private, so Actions only lets repositories owned by its owner
+# call them. Once this repository belongs to Trifecta-Technology-Services, that rules out the personal repositories
+# that call the same two workflows - HomeAssistant today, anything else under gouldjames later - and no setting
+# fixes it: an organisation's private repository grants Actions access to the organisation or an enterprise, never
+# to one person's repositories. So this pushes `main` to a copy at gouldjames/github-actions, which those
+# repositories keep reaching through the `uses:` line they already have.
+#
+# The copy is derived, never authored. The push is a force-push, so an edit made over there disappears the next
+# time anything lands here - the only cheap defence against the two drifting apart, which is the thing calling a
+# shared workflow was meant to end. Say so where the sync cannot reach: set the mirror's repository description to
+# "Read-only mirror of Trifecta-Technology-Services/github-actions", because its README is mirrored content and a
+# banner added there would be overwritten.
+#
+# The job's `if` keeps this inert until the move: while this repository is still owned by gouldjames it would be
+# pushing to itself.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-to-gouldjames
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    name: push main to the mirror
+    if: github.repository_owner == 'Trifecta-Technology-Services'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # The push below carries its own credential; the checkout's would otherwise win.
+          persist-credentials: false
+
+      - name: Force-push main to gouldjames/github-actions
+        env:
+          # A fine-grained PAT: resource owner gouldjames, repository github-actions, Contents read and write AND
+          # Workflows read and write. Without the second permission the push is refused outright, because every
+          # file being mirrored sits in .github/workflows/ and a token may not write one without it.
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MIRROR_TOKEN:-}" ]; then
+            echo "MIRROR_TOKEN is unset or expired, so the mirror is now behind this repository." >&2
+            echo "Personal repositories calling gouldjames/github-actions are reviewing against stale rules." >&2
+            exit 1
+          fi
+          git push --force \
+            "https://x-access-token:${MIRROR_TOKEN}@github.com/gouldjames/github-actions.git" \
+            "HEAD:refs/heads/main"
