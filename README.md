@@ -1,6 +1,6 @@
 # github-actions
 
-Shared GitHub Actions workflows for `gouldjames` repositories.
+Shared GitHub Actions workflows for Trifecta Technology Services repositories.
 
 | Workflow | What it is |
 | --- | --- |
@@ -11,6 +11,12 @@ How to call the two review workflows, what stays in the calling repository, whic
 the traps measured while getting them to run:
 [`.github/workflows/README.md`](.github/workflows/README.md).
 
-This repository is private, so its Actions access must stay set to **"Accessible from repositories owned by the
-user gouldjames"** for the callers to resolve it. A **public** caller cannot use a private reusable workflow at
-all, whatever that setting says.
+This repository is public, so any repository can call these workflows and no Actions access setting is
+involved. It was private until 09/12/2026, and that is why it had to change: a **public** caller cannot use a
+private reusable workflow at all, whatever the access setting says, so the reviews in the public
+`Trifecta-Technology-Services/trifecta-dev-tools-extension` failed at startup with no jobs, no check runs and no
+log until this repository was published.
+
+`.github/workflows/mirror-to-gouldjames.yml` is now redundant: it force-pushes `main` to a private copy at
+`gouldjames/github-actions` so that personal repositories could reach these workflows, and they can now call
+this repository directly. Retiring it, and the copy, is a separate change.
