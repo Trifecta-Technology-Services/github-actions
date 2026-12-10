@@ -35,6 +35,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+      checks: read
       actions: read
       id-token: write
     uses: gouldjames/github-actions/.github/workflows/security-review.yml@main

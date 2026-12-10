@@ -10,8 +10,9 @@ name: Security Review
 # .github/security-review/scan-instructions.txt. Changing the review is a change to this file.
 #
 # A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
-# actions: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that
-# grants less than the job below asks for ends in a startup failure with no jobs, no check runs and no log.
+# checks: read, actions: read and id-token: write. A called workflow cannot exceed its caller's permissions,
+# and a caller that grants less than the job below asks for ends in a startup failure with no jobs, no check
+# runs and no log.
 #
 # - The audit uses the skill's full audit mode, scoped to the pull request, with the `quick` profile and a budget of
 #   agent calls (AUDIT_BUDGET). It writes findings.json, the coverage ledger and its reports outside the checkout,
@@ -110,6 +111,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+      checks: read # So `gh pr view` can read the status check rollup, without which it prints nothing
       actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
       id-token: write
 

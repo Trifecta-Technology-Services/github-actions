@@ -9,9 +9,9 @@ name: Claude Code Review
 # .github/code-review/review-instructions.txt, read from the base branch, so a pull request is never reviewed under
 # rules it changed itself.
 #
-# A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read and
-# id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that grants less than the
-# job below asks for ends in a startup failure with no jobs, no check runs and no log.
+# A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
+# checks: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that
+# grants less than the job below asks for ends in a startup failure with no jobs, no check runs and no log.
 #
 # - A first review (or one after a force-push) covers the whole pull request. Later pushes are reviewed from the
 #   commit the last review covered: its summary comment ends with "Reviewed commit: <sha>".
@@ -76,6 +76,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+      checks: read # So `gh pr view` can read the status check rollup, without which it prints nothing
       id-token: write
 
     steps:
