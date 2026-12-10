@@ -64,10 +64,11 @@ secret. A caller cannot pass a secret it does not have.
 
 ## Who calls these
 
-Callers in this organisation and under the owner's personal account, with one exception described in the next
-section. **The list is not kept here on purpose.** It named every caller until 10/12/2026 and was wrong within
-days each time — repositories move between accounts, and this file is public, so the list also published the
-names of private repositories.
+The reviews are called from repositories in this organisation and under the owner's personal account; one
+public repository holds copies instead (next section). **The list of them is not kept here on purpose.** It
+named every caller until 10/12/2026 and was wrong within days of each edit — repositories move between
+accounts and new callers arrive — and since this file became public the list also published the names of
+private repositories.
 
 Ask the repositories instead. Code search will not do it: it matches the prose in these files' comments and
 truncates. For each account you can read:
@@ -93,7 +94,8 @@ had to while this repository was private — a private reusable workflow is only
 
 While this repository was private, a public repository could not call these at all (trap 6). It held
 **byte-identical copies** of `security-review.yml` and `code-review.yml` in its own `.github/workflows/`
-instead, and its two callers were the ones above with a local path, which a public repository may call:
+instead, and its two callers were the pair shown above, but with a local path, which a public repository may
+call:
 
 ```yaml
     uses: ./.github/workflows/security-review.yml
@@ -120,8 +122,8 @@ done
 ```
 
 Its Dependabot leaves the two copies alone (`exclude-paths` in its `.github/dependabot.yml`), so their pinned
-actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull
-request that brings a new copy gets no review of itself.
+actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull request that brings
+a new copy gets no review of itself.
 
 ## Trap 1: a pull request that edits a review workflow cannot exercise it
 
