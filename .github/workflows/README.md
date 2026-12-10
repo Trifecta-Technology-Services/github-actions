@@ -64,25 +64,30 @@ secret. A caller cannot pass a secret it does not have.
 
 ## Who calls these
 
-Twelve repositories call both workflows, as at 10/12/2026.
+Callers in this organisation and under the owner's personal account, with one exception described in the next
+section. **The list is not kept here on purpose.** It named every caller until 10/12/2026 and was wrong within
+days each time — repositories move between accounts, and this file is public, so the list also published the
+names of private repositories.
 
-Three in this organisation: `trifecta-dev-tools-extension`, which is public, `trifectatech.co.uk` and
-`SwiftClip`.
+Ask the repositories instead. Code search will not do it: it matches the prose in these files' comments and
+truncates. For each account you can read:
 
-Nine under the `gouldjames` account: `HomeAssistant`, `JavaSandbox`, `Soundpost`, `SwiftMute`, `brake-lights`,
-`dkm`, `forgotPassword`, `onlyfra.nz` and `trifecta-developer-tools-ext`. Until 10/12/2026 they called a
-private copy of this repository at `gouldjames/github-actions`, force-pushed from here by a workflow that no
-longer exists, because an organisation's private repository cannot grant Actions access to one person's own
-repositories. Publishing this repository removed the need, and all nine were repointed at it.
+```bash
+for repo in $(gh repo list <owner> --limit 200 --json nameWithOwner -q '.[].nameWithOwner'); do
+  gh api "repos/$repo/contents/.github/workflows" -q '.[].name' 2>/dev/null | while read -r file; do
+    gh api "repos/$repo/contents/.github/workflows/$file" -H "Accept: application/vnd.github.raw" 2>/dev/null \
+      | grep -q "uses: *Trifecta-Technology-Services/github-actions/" && echo "$repo/$file"
+  done
+done
+```
 
-A survey on 10/12/2026 fetched every `.github/workflows/*.yml` in both accounts and found no other caller.
+Until 10/12/2026 the personal-account callers reached a private copy of this repository, force-pushed from here
+by a workflow that no longer exists, because an organisation's private repository cannot grant Actions access to
+one person's own repositories. Publishing this repository removed the need and all of them were repointed at it.
 
-`gouldjames/hass-aqualisa` is public and still holds exact copies rather than calling these. It predates
-publication, when trap 6 left it no choice; it could call them directly now, which is a separate change.
-
-Repositories owned by the `triwizards` organization call the matching pair in `triwizards/github-actions`.
-They had to while this repository was private — a private reusable workflow is only callable within the same
-account — and they could call these directly now, which is also a separate change.
+Repositories owned by the `triwizards` organization call the matching pair in `triwizards/github-actions`. They
+had to while this repository was private — a private reusable workflow is only callable within the same account
+— and they could call these directly now, which is a separate change.
 
 ## Public repositories: the copies that are left
 
@@ -95,26 +100,27 @@ instead, and its two callers were the ones above with a local path, which a publ
 ```
 
 Publishing this repository on 09/12/2026 ended the need for any of it, and a public caller may now call these
-like anyone else. `gouldjames/hass-aqualisa` is the only repository still holding copies; converting it to a
-plain cross-repo call is a separate change.
+like anyone else. One public repository still holds copies, because it predates that; converting it to a plain
+cross-repo call is a separate change.
 
 Both workflows are still worded so that an exact copy reads as its own, which is why neither names this
 repository in its own text. That wording came in for the copies and is deliberate; leave it while any copy
 exists.
 
 Until it is converted, a change to either workflow is a pull request here, the same one in
-`triwizards/github-actions`, and one on `hass-aqualisa` that copies the two files over unchanged. To check that
-they are in step, from a checkout of this repository:
+`triwizards/github-actions`, and one on that repository, copying the two files over unchanged. To check that
+they are in step, from a checkout of this one:
 
 ```bash
+copies=<the repository holding copies>   # owner/name
 for file in security-review.yml code-review.yml; do
-  gh api "repos/gouldjames/hass-aqualisa/contents/.github/workflows/$file" --jq .content | base64 -d \
+  gh api "repos/$copies/contents/.github/workflows/$file" --jq .content | base64 -d \
     | cmp - ".github/workflows/$file" && echo "$file: in step"
 done
 ```
 
-That repository's Dependabot leaves the two copies alone (`exclude-paths` in its `.github/dependabot.yml`), so
-their pinned actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull
+Its Dependabot leaves the two copies alone (`exclude-paths` in its `.github/dependabot.yml`), so their pinned
+actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull
 request that brings a new copy gets no review of itself.
 
 ## Trap 1: a pull request that edits a review workflow cannot exercise it
@@ -124,7 +130,7 @@ branch. The check is **not** in the action: the action only classifies a 401 fro
 carrying error code `workflow_not_found_on_default_branch`, then skips. The service decides, from the OIDC claims
 the run presents.
 
-Consequences, each measured in `gouldjames/trifectatech.co.uk` while the workflows still lived per-repository:
+Consequences, each measured in one caller while the workflows still lived per-repository:
 
 1. Editing `security.yml` in a pull request meant that pull request's own audit never ran. There was no
    workaround.
@@ -133,7 +139,7 @@ Consequences, each measured in `gouldjames/trifectatech.co.uk` while the workflo
    byte-identical to `main`, one word changed in the callee, action refused.
 3. So hiding a big workflow behind a thin caller in the *same* repository buys nothing.
 4. A **cross-repo** callee is the exception, and it is the useful one, and it is why these files are here.
-   Measured in PR #20: a caller pinned to `gouldjames/github-actions/.github/workflows/...@main` started the
+   Measured in PR #20: a caller pinned to a shared repository's `.github/workflows/...@main` started the
    action normally (`conclusion=success`). Run `47558556583`.
 
 5. The check covers the **caller as well**. Measured in run `47643177329`: the callee at `@main` was
@@ -145,7 +151,7 @@ Consequences, each measured in `gouldjames/trifectatech.co.uk` while the workflo
 
 So the trap still bites in two places, and both are now small. A pull request **here** that changes
 `code-review.yml` or `security-review.yml` leaves every repository unreviewed until it is merged to this
-default branch — one repository instead of twelve. And a pull request that edits a caller gets no review of
+default branch — one repository instead of every caller. And a pull request that edits a caller gets no review of
 itself — but a caller is about 50 lines that change almost never, instead of an 850-line audit.
 
 Pin a caller to this repository's **default branch**, `@main`. The probe could not tell whether the service
@@ -164,7 +170,7 @@ A job whose work was skipped must therefore fail on its own. Both workflows here
 errors when `steps.<id>.outputs.conclusion` is empty and says why.
 
 **That gate belongs in these files, never in a caller.** A caller cannot see the action's outputs, and a gate
-copied into twelve callers is the duplication this repository exists to remove — but worse than that, a gate
+copied into every caller is the duplication this repository exists to remove — but worse than that, a gate
 left out of a caller turns a silent skip into a pass in that repository, with nothing to notice it. Keep every
 gate and every allow/deny rule in the workflow that does the work.
 
@@ -172,9 +178,9 @@ Related: `if: ${{ !cancelled() }}` on a reporting step is what lets it run after
 failure. Without it the step is skipped and the log says nothing useful.
 
 **The same mechanism one level up.** A job skipped by its own `if` also publishes a check, with conclusion
-`skipped`, and GitHub treats a skipped required check as satisfied. Measured in run `47510090934` on
-`gouldjames/dkm`: the condition was false, the job reported `steps=0` — it never started — and the check run
-came out `conclusion=skipped`. So a condition on a job is not a way to refuse a pull request. It is a way to
+`skipped`, and GitHub treats a skipped required check as satisfied. Measured in run `47510090934` in one
+caller: the condition was false, the job reported `steps=0` — it never started — and the check run came out
+`conclusion=skipped`. So a condition on a job is not a way to refuse a pull request. It is a way to
 let one through quietly.
 
 Both jobs here carry one anyway, for pull requests from forks. A fork's pull request gets none of the calling
@@ -185,14 +191,14 @@ case of its own: an empty conclusion makes it blame the default-branch validatio
 the wrong reason. Skipping the job early trades that for a green that claims nothing. Either way a fork's pull
 request is unreviewed, so review one by hand.
 
-Promoted on 06/12/2026, on James's say-so, from `trifecta-developer-tools-ext` — the only repository that had
+Promoted on 06/12/2026, on James's say-so, from the only caller that had
 carried the guard. Its caller keeps the triggers and the permissions and no longer needs the condition.
 
 The clause can live here at all because `github.repository` inside a called workflow is the **caller's**
-repository, not this one. Measured in run `47643177329`, a run of these workflows from
-`gouldjames/trifectatech.co.uk`: `actions/checkout` there passes no `repository:`, so it takes
-`github.repository`, and the log reads `Syncing repository: gouldjames/trifectatech.co.uk`.
-`gouldjames/github-actions` appears nowhere in it. Worth stating because the other answer is not a small bug —
+repository, not this one. Measured in run `47643177329`, a run of these workflows from a caller:
+`actions/checkout` there passes no `repository:`, so it takes `github.repository`, and the log reads
+`Syncing repository: ` and that caller's name. The shared repository appears nowhere in it. Worth stating
+because the other answer is not a small bug —
 the clause would be false on every pull request in every repository, and every review would skip to a green
 check.
 
@@ -213,9 +219,9 @@ run with nothing in it.
 
 So **a new permission goes into every caller first, and into these files second.** Adding one to a caller alone
 is safe: it only widens the cap. Adding one here first takes down every caller that has not granted it, without
-a log to say why. Measured on 10/12/2026: PR #13 added `checks: read` to both jobs here and merged while
-`trifectatech.co.uk` and `SwiftClip` still granted less, which left both of them unable to start a review until
-their own pull requests landed.
+a log to say why. Measured on 10/12/2026: PR #13 added `checks: read` to both jobs here and merged while two
+callers still granted less, which left both of them unable to start a review until their own pull requests
+landed.
 
 ## Trap 5: a permission rule may not contain a comma
 
@@ -242,11 +248,10 @@ public caller only a public one. Granting the private repository's Actions acces
 while this repository was private, a public repository could not use these workflows at all: it had to keep its
 own copies, or one of the two repositories had to change visibility.
 
-This is why this repository had to be published. While it was private, the reviews in the public
-`Trifecta-Technology-Services/trifecta-dev-tools-extension` failed at startup with no jobs, no check runs and no
-log, and `gouldjames/hass-aqualisa` held exact copies instead ("Public repositories: the copies that are left"
-above). Publishing it on 09/12/2026 was the way out taken; the copies in `hass-aqualisa` are what is left of the
-other one.
+This is why this repository had to be published. While it was private, the reviews in a public caller failed at
+startup with no jobs, no check runs and no log, and another public repository held exact copies instead
+("Public repositories: the copies that are left" above). Publishing this one on 09/12/2026 was the way out
+taken; those copies are what is left of the other one.
 
 ## Check names
 
