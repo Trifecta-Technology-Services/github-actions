@@ -8,9 +8,8 @@ or private, in any account or organisation.
 | --- | --- |
 | [`code-review.yml`](.github/workflows/code-review.yml) | Code review of a pull request by `claude[bot]`. It reads whole files and their callers, not just the diff, and posts one inline comment per finding plus a summary. |
 | [`security-review.yml`](.github/workflows/security-review.yml) | Security and privacy audit of a pull request, following Cloudflare's [security-audit-skill](https://github.com/cloudflare/security-audit-skill) at a pinned commit. It runs after the repository's other checks and doesn't repeat what the code review already posted. |
-| [`mirror-to-gouldjames.yml`](.github/workflows/mirror-to-gouldjames.yml) | On every push to `main`, force-pushes `main` to `gouldjames/github-actions`, so callers that still name that path keep working. |
 
-The two reviews are `on: workflow_call` only and never run on this repository's own pull requests. Each file's
+Both are `on: workflow_call` only and never run on this repository's own pull requests. Each file's
 header comment is the full description of what it does, what it needs and when its check goes red.
 
 ## Calling a review
@@ -101,13 +100,3 @@ review everywhere takes one pull request in this repository.
   itself. Every caller gets the change as soon as it lands on `main`.
 - **Update the security skill by hand.** `SKILL_SHA` in `security-review.yml` pins Cloudflare's skill. Read the
   skill's changes before you move the pin, because they change how every pull request is reviewed.
-
-## The gouldjames mirror
-
-Before this repository was public, personal repositories under `gouldjames` called
-`gouldjames/github-actions/...@main`. To keep them working, `mirror-to-gouldjames.yml` force-pushes this
-repository's `main` to that path. It uses the `MIRROR_TOKEN` secret, a fine-grained token with Contents and
-Workflows write access on the mirror. If the token expires, the workflow fails and the mirror stops updating.
-
-The mirror is read-only. Any change made there is overwritten on the next push here, so make changes in this
-repository.
