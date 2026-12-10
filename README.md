@@ -1,16 +1,113 @@
 # github-actions
 
-Shared GitHub Actions workflows for `gouldjames` repositories.
+Shared GitHub Actions workflows: Claude's code review and security review of a pull request, held once here and
+called from every repository that runs them. This repository is public, so any repository can call them, public
+or private, in any account or organisation.
 
-| Workflow | What it is |
+| Workflow | What it does |
 | --- | --- |
-| [`.github/workflows/code-review.yml`](.github/workflows/code-review.yml) | Claude's code review of a pull request. Reusable (`on: workflow_call`). |
-| [`.github/workflows/security-review.yml`](.github/workflows/security-review.yml) | Claude's security audit of a pull request, following `cloudflare/security-audit-skill`. Reusable (`on: workflow_call`). |
+| [`code-review.yml`](.github/workflows/code-review.yml) | Code review of a pull request by `claude[bot]`. It reads whole files and their callers, not just the diff, and posts one inline comment per finding plus a summary. |
+| [`security-review.yml`](.github/workflows/security-review.yml) | Security and privacy audit of a pull request, following Cloudflare's [security-audit-skill](https://github.com/cloudflare/security-audit-skill) at a pinned commit. It runs after the repository's other checks and doesn't repeat what the code review already posted. |
+| [`mirror-to-gouldjames.yml`](.github/workflows/mirror-to-gouldjames.yml) | On every push to `main`, force-pushes `main` to `gouldjames/github-actions`, so callers that still name that path keep working. |
 
-How to call the two review workflows, what stays in the calling repository, which repositories call them, and
-the traps measured while getting them to run:
-[`.github/workflows/README.md`](.github/workflows/README.md).
+The two reviews are `on: workflow_call` only and never run on this repository's own pull requests. Each file's
+header comment is the full description of what it does, what it needs and when its check goes red.
 
-This repository is private, so its Actions access must stay set to **"Accessible from repositories owned by the
-user gouldjames"** for the callers to resolve it. A **public** caller cannot use a private reusable workflow at
-all, whatever that setting says.
+## Calling a review
+
+A caller is a short workflow in the repository under review. It sets the triggers, the concurrency group and the
+calling job's permissions, and nothing else:
+
+```yaml
+name: Security Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  security-review:
+    name: Security Review
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+      id-token: write
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/security-review.yml@main
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+For the code review, call `code-review.yml` the same way, without `actions: read`, and name the calling job
+`Claude Code Review`.
+
+The calling repository also needs:
+
+- the [Claude GitHub App](https://github.com/apps/claude) installed, and a `CLAUDE_CODE_OAUTH_TOKEN` secret;
+- `.github/code-review/review-instructions.txt`: what the repository is, which documents hold its rules and what
+  to check;
+- `.github/security-review/scan-instructions.txt`: what the repository is, who could attack it, what to look for
+  and what to leave out.
+
+Both reviews read these instruction files from the pull request's base branch, so a pull request can't change the
+rules it is reviewed under.
+
+The review rules, the pinned action and skill SHAs, the audit budget and the gates all live here, so changing the
+review everywhere takes one pull request in this repository.
+
+### Things a caller must get right
+
+- **Pin to `@main`.** `claude-code-action` won't start unless the workflow files driving it match the default
+  branch. A cross-repository callee at `@main` passes that check by construction. A tag or SHA that lags `main`
+  could be refused. Here, unlike most places, a SHA pin is the wrong choice.
+- **Grant every permission listed above on the calling job.** A called workflow can't exceed its caller's
+  permissions. If the caller grants too little, the run ends in a `startup_failure` with no jobs, no checks and no
+  log.
+- **Require the right checks.** A called job's check is named `<caller job name> / <called job name>`, so branch
+  protection should require `Security Review / Audit` and `Claude Code Review / Review`.
+
+### What doesn't get reviewed
+
+- **Pull requests from forks.** A fork's pull request gets none of the caller's secrets, so the job is skipped.
+  GitHub counts a skipped check as passing, so the check shows green. Review these by hand.
+- **Drafts.** They are reviewed once they're marked ready.
+- **Runs started by Dependabot.** These runs get only Dependabot's secrets, so there is no token to review with.
+- **A pull request that changes a review workflow**, here or in a caller. The action refuses to run until the
+  change is on the default branch. The check goes red, not silently green, so the gap is visible.
+
+## Changing the workflows
+
+- **Every skipped run must still fail.** When `claude-code-action` refuses to run, it exits successfully. Both
+  workflows end with a gate step that turns an empty `steps.<id>.outputs.conclusion` into a red check. Keep that
+  gate, and every allow and deny rule, in these files rather than in a caller, where they would be easy to leave
+  out.
+- **`outcome` and `outputs.conclusion` mean different things.** `steps.<id>.outcome` says whether the step ran.
+  It is `success` even when the action skipped. `outputs.conclusion` is empty when Claude never ran. The gate
+  needs both to give the right reason.
+- **Don't put a comma in a permission rule.** `--allowedTools` and `--disallowedTools` are split on commas before
+  the rules are parsed. A rule like `Bash(gh pr view 42 --json title,body)` breaks into fragments that never match.
+  An allow rule written that way blocks the command. A deny rule written that way stops denying. To check a change,
+  split each list on commas and make sure every fragment has balanced parentheses.
+- **`github.repository` is the caller's repository.** Inside a called workflow, `github.repository` names the
+  repository under review, not this one. The fork condition and `actions/checkout` both rely on that.
+- **Keep `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"`.** A background subagent still running when Claude's turn
+  ends is killed, which looks like the audit stalling part-way.
+- **Merging a change is what tests it.** A pull request here that changes either review can't run that review on
+  itself. Every caller gets the change as soon as it lands on `main`.
+- **Update the security skill by hand.** `SKILL_SHA` in `security-review.yml` pins Cloudflare's skill. Read the
+  skill's changes before you move the pin, because they change how every pull request is reviewed.
+
+## The gouldjames mirror
+
+Before this repository was public, personal repositories under `gouldjames` called
+`gouldjames/github-actions/...@main`. To keep them working, `mirror-to-gouldjames.yml` force-pushes this
+repository's `main` to that path. It uses the `MIRROR_TOKEN` secret, a fine-grained token with Contents and
+Workflows write access on the mirror. If the token expires, the workflow fails and the mirror stops updating.
+
+The mirror is read-only. Any change made there is overwritten on the next push here, so make changes in this
+repository.
