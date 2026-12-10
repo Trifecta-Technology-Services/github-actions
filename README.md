@@ -20,3 +20,10 @@ log until this repository was published.
 `.github/workflows/mirror-to-gouldjames.yml` is now redundant: it force-pushes `main` to a private copy at
 `gouldjames/github-actions` so that personal repositories could reach these workflows, and they can now call
 this repository directly. Retiring it, and the copy, is a separate change.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
+
+The workflows may be used, changed and redistributed under those terms, by anyone, including commercially. The
+Trifecta name is not part of that: section 6 grants no trademark rights, so a copy carries its own name.
