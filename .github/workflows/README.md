@@ -1,8 +1,11 @@
 # The shared review workflows, and the traps in them
 
-Claude's code review and security review, as two reusable workflows. Every private repository that runs them
-calls these files instead of holding a copy; a public one cannot, and holds exact copies ("Public repositories:
-exact copies" below). Notes below are measured behaviour, with run IDs, not documentation copied from anywhere.
+Claude's code review and security review, as two reusable workflows. Every repository that runs them calls
+these files instead of holding a copy. This repository is public, so any caller reaches it, private or public
+alike. It was private until 09/12/2026, and that cost two workarounds, both now retired: a public caller had to
+hold exact copies ("Public repositories: the copies that are left" below), and repositories under a personal
+account had to call a force-pushed copy of this one. Notes below are measured behaviour, with run IDs, not
+documentation copied from anywhere.
 
 ## The workflows
 
@@ -38,7 +41,7 @@ jobs:
       checks: read
       actions: read
       id-token: write
-    uses: gouldjames/github-actions/.github/workflows/security-review.yml@main
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/security-review.yml@main
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
@@ -61,42 +64,47 @@ secret. A caller cannot pass a secret it does not have.
 
 ## Who calls these
 
-Eleven repositories in this account call both workflows, as at 06/12/2026: `gouldjames/HomeAssistant`,
-`gouldjames/JavaSandbox`, `gouldjames/SwiftClip`, `gouldjames/SwiftMute`, `gouldjames/brake-lights`,
-`gouldjames/dkm`, `gouldjames/forgotPassword`, `gouldjames/onlyfra.nz`, `gouldjames/Soundpost`,
-`gouldjames/trifecta-developer-tools-ext` and `gouldjames/trifectatech.co.uk`. Every private, non-archived
-repository in the account that runs the reviews at all is on the list; a survey on that date found no other.
+Twelve repositories call both workflows, as at 10/12/2026.
 
-`gouldjames/hass-aqualisa` is public and this repository is private, so it cannot call these (trap 6 below). It
-holds exact copies instead: see the next section.
+Three in this organisation: `trifecta-dev-tools-extension`, which is public, `trifectatech.co.uk` and
+`SwiftClip`.
 
-Repositories owned by the `triwizards` organization cannot call these either: a private reusable workflow is
-only callable within the same account. They call the matching pair in `triwizards/github-actions`, which holds
-the same two files.
+Nine under the `gouldjames` account: `HomeAssistant`, `JavaSandbox`, `Soundpost`, `SwiftMute`, `brake-lights`,
+`dkm`, `forgotPassword`, `onlyfra.nz` and `trifecta-developer-tools-ext`. Until 10/12/2026 they called a
+private copy of this repository at `gouldjames/github-actions`, force-pushed from here by a workflow that no
+longer exists, because an organisation's private repository cannot grant Actions access to one person's own
+repositories. Publishing this repository removed the need, and all nine were repointed at it.
 
-## Public repositories: exact copies
+A survey on 10/12/2026 fetched every `.github/workflows/*.yml` in both accounts and found no other caller.
 
-A public repository cannot call these (trap 6). It holds **byte-identical copies** of `security-review.yml` and
-`code-review.yml` in its own `.github/workflows/` instead, and its two callers are the ones above with a local
-path, which a public repository may call:
+`gouldjames/hass-aqualisa` is public and still holds exact copies rather than calling these. It predates
+publication, when trap 6 left it no choice; it could call them directly now, which is a separate change.
+
+Repositories owned by the `triwizards` organization call the matching pair in `triwizards/github-actions`.
+They had to while this repository was private — a private reusable workflow is only callable within the same
+account — and they could call these directly now, which is also a separate change.
+
+## Public repositories: the copies that are left
+
+While this repository was private, a public repository could not call these at all (trap 6). It held
+**byte-identical copies** of `security-review.yml` and `code-review.yml` in its own `.github/workflows/`
+instead, and its two callers were the ones above with a local path, which a public repository may call:
 
 ```yaml
     uses: ./.github/workflows/security-review.yml
 ```
 
-As at 07/12/2026 that is `gouldjames/hass-aqualisa` alone. `gouldjames/trifecta-developer-tools-ext` needs the
-same the day it goes public, because its caller stops resolving then.
+Publishing this repository on 09/12/2026 ended the need for any of it, and a public caller may now call these
+like anyone else. `gouldjames/hass-aqualisa` is the only repository still holding copies; converting it to a
+plain cross-repo call is a separate change.
 
-Making this repository public would end the copying. James declined that on 06/12/2026 and again on 07/12/2026:
-publishing the review's rules is poor security, and this README names every private repository that calls them.
-So the copies stay, and **nothing public may say they are copies or name this repository**. The two workflows
-are worded to read the same here and there, and a public repository's callers, commits and pull requests
-describe the review as its own. Mention a public pull request from here in backticks, not as a link, so it gets
-no cross-reference from this repository.
+Both workflows are still worded so that an exact copy reads as its own, which is why neither names this
+repository in its own text. That wording came in for the copies and is deliberate; leave it while any copy
+exists.
 
-So a change to either workflow is a pull request here, the same one in `triwizards/github-actions`, and one on
-each public repository that copies the two files over unchanged. To check that they are in step, from a checkout
-of this repository:
+Until it is converted, a change to either workflow is a pull request here, the same one in
+`triwizards/github-actions`, and one on `hass-aqualisa` that copies the two files over unchanged. To check that
+they are in step, from a checkout of this repository:
 
 ```bash
 for file in security-review.yml code-review.yml; do
@@ -105,8 +113,8 @@ for file in security-review.yml code-review.yml; do
 done
 ```
 
-A public repository's Dependabot leaves the two copies alone (`exclude-paths` in its `.github/dependabot.yml`),
-so their pinned actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull
+That repository's Dependabot leaves the two copies alone (`exclude-paths` in its `.github/dependabot.yml`), so
+their pinned actions change here first, as everyone else's do. Trap 1 applies there unchanged: the pull
 request that brings a new copy gets no review of itself.
 
 ## Trap 1: a pull request that edits a review workflow cannot exercise it
@@ -137,7 +145,7 @@ Consequences, each measured in `gouldjames/trifectatech.co.uk` while the workflo
 
 So the trap still bites in two places, and both are now small. A pull request **here** that changes
 `code-review.yml` or `security-review.yml` leaves every repository unreviewed until it is merged to this
-default branch — one repository instead of seven. And a pull request that edits a caller gets no review of
+default branch — one repository instead of twelve. And a pull request that edits a caller gets no review of
 itself — but a caller is about 50 lines that change almost never, instead of an 850-line audit.
 
 Pin a caller to this repository's **default branch**, `@main`. The probe could not tell whether the service
@@ -156,7 +164,7 @@ A job whose work was skipped must therefore fail on its own. Both workflows here
 errors when `steps.<id>.outputs.conclusion` is empty and says why.
 
 **That gate belongs in these files, never in a caller.** A caller cannot see the action's outputs, and a gate
-copied into seven callers is the duplication this repository exists to remove — but worse than that, a gate
+copied into twelve callers is the duplication this repository exists to remove — but worse than that, a gate
 left out of a caller turns a silent skip into a pass in that repository, with nothing to notice it. Keep every
 gate and every allow/deny rule in the workflow that does the work.
 
@@ -203,6 +211,12 @@ the calling job does not grant it. That is why every caller declares `permission
 the header of each workflow here lists what it asks for. A caller that grants less is not a red check; it is a
 run with nothing in it.
 
+So **a new permission goes into every caller first, and into these files second.** Adding one to a caller alone
+is safe: it only widens the cap. Adding one here first takes down every caller that has not granted it, without
+a log to say why. Measured on 10/12/2026: PR #13 added `checks: read` to both jobs here and merged while
+`trifectatech.co.uk` and `SwiftClip` still granted less, which left both of them unable to start a review until
+their own pull requests landed.
+
 ## Trap 5: a permission rule may not contain a comma
 
 `--allowedTools` and `--disallowedTools` take "Comma or space-separated list of tool names", as `claude --help`
@@ -224,13 +238,15 @@ balanced parentheses.
 ## Trap 6: a public repository cannot call a private reusable workflow
 
 GitHub's rule is by the **caller's** visibility: a private caller may call a private or public workflow, a
-public caller only a public one. Granting the private repository's Actions access does not change that. A public
-repository therefore cannot use these workflows while this repository is private — it has to keep its own
-copies, or one of the two repositories has to change visibility.
+public caller only a public one. Granting the private repository's Actions access does not change that. So
+while this repository was private, a public repository could not use these workflows at all: it had to keep its
+own copies, or one of the two repositories had to change visibility.
 
-This is live in the `gouldjames` account: `gouldjames/hass-aqualisa` is public, so it holds exact copies of
-both workflows ("Public repositories: exact copies" above). Both ways out were put to James on 06/12/2026 and
-declined, and again on 07/12/2026, so that is settled.
+This is why this repository had to be published. While it was private, the reviews in the public
+`Trifecta-Technology-Services/trifecta-dev-tools-extension` failed at startup with no jobs, no check runs and no
+log, and `gouldjames/hass-aqualisa` held exact copies instead ("Public repositories: the copies that are left"
+above). Publishing it on 09/12/2026 was the way out taken; the copies in `hass-aqualisa` are what is left of the
+other one.
 
 ## Check names
 
