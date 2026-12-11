@@ -94,9 +94,14 @@ review everywhere takes one pull request in this repository.
   It is `success` even when the action skipped. `outputs.conclusion` is empty when Claude never ran. The gate
   needs both to give the right reason.
 - **Don't put a comma in a permission rule.** `--allowedTools` and `--disallowedTools` are split on commas before
-  the rules are parsed. A rule like `Bash(gh pr view 42 --json title,body)` breaks into fragments that never match.
-  An allow rule written that way blocks the command. A deny rule written that way stops denying. To check a change,
-  split each list on commas and make sure every fragment has balanced parentheses.
+  the rules are parsed. A rule like `Bash(gh api repos/o/r/pulls/42 --jq .title,.body)` breaks into fragments that
+  never match. An allow rule written that way blocks the command. A deny rule written that way stops denying. To
+  check a change, split each list on commas and make sure every fragment has balanced parentheses.
+- **Read a pull request with `gh api`, not `gh pr view`.** The default view, and `--comments`, ask GraphQL for
+  `statusCheckRollup`, which spans check runs and commit statuses: that needs both `checks: read` and
+  `statuses: read`, and no caller grants either. REST avoids it, carries the title and body in one call, and
+  takes `--paginate`, so a pull request with many comments is read in full. Each call is allowed as an exact
+  rule with no wildcard, because gh's `--jq` filter is gojq and would read the job's environment.
 - **`github.repository` is the caller's repository.** Inside a called workflow, `github.repository` names the
   repository under review, not this one. The fork condition and `actions/checkout` both rely on that.
 - **Keep `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"`.** A background subagent still running when Claude's turn
