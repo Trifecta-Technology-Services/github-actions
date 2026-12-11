@@ -10,9 +10,9 @@ name: Security Review
 # .github/security-review/scan-instructions.txt. Changing the review is a change to this file.
 #
 # A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
-# checks: read, actions: read and id-token: write. A called workflow cannot exceed its caller's permissions,
-# and a caller that grants less than the job below asks for ends in a startup failure with no jobs, no check
-# runs and no log.
+# actions: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller
+# that grants less than the job below asks for ends in a startup failure with no jobs, no check runs and no
+# log.
 #
 # - The audit uses the skill's full audit mode, scoped to the pull request, with the `quick` profile and a budget of
 #   agent calls (AUDIT_BUDGET). It writes findings.json, the coverage ledger and its reports outside the checkout,
@@ -111,7 +111,6 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
-      checks: read # No longer load-bearing: the --json calls below fetch no rollup. Removable once proven
       actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
       id-token: write
 
@@ -449,8 +448,8 @@ jobs:
           #   (`-cq 'env.HOME'`, with a later `--comments=false`), and quoting hides any spelling of it from a
           #   rule that matches the text of a command (`--j''q`). Only an exact rule closes it. The call names one
           #   field rather than using the plain `--comments` view, which fetches statusCheckRollup: that spans
-          #   check runs and commit statuses, so it needs `statuses: read` as well as `checks: read`, and it was
-          #   refused with only the latter granted. A rule may hold no comma either, so one field per call is the
+          #   check runs and commit statuses, so it needs both `checks: read` and `statuses: read`, and was
+          #   refused with only the first granted. A rule may hold no comma either, so one field per call is the
           #   only shape available. `gh pr diff` has no --json or --jq, and --template is a Go template that
           #   reaches neither files nor the environment, so neither needs a rule.
           # - `gh pr comment` is denied outright. Its -F/--body-file option publishes a file, and no deny rule

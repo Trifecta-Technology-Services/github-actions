@@ -9,9 +9,9 @@ name: Claude Code Review
 # .github/code-review/review-instructions.txt, read from the base branch, so a pull request is never reviewed under
 # rules it changed itself.
 #
-# A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
-# checks: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that
-# grants less than the job below asks for ends in a startup failure with no jobs, no check runs and no log.
+# A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read and
+# id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that grants less than
+# the job below asks for ends in a startup failure with no jobs, no check runs and no log.
 #
 # - A first review (or one after a force-push) covers the whole pull request. Later pushes are reviewed from the
 #   commit the last review covered: its summary comment ends with "Reviewed commit: <sha>".
@@ -76,7 +76,6 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
-      checks: read # No longer load-bearing: the --json calls below fetch no rollup. Removable once proven
       id-token: write
 
     steps:
@@ -218,10 +217,10 @@ jobs:
           # No rule may contain a comma: --allowedTools is a comma-or-space-separated list, so a rule holding
           # `--json title,body` would be split into fragments and never match. Hence one call per field below,
           # each naming a single field. They replaced a plain `gh pr view <PR>`, which fetches statusCheckRollup:
-          # that spans check runs and commit statuses, so it needs `statuses: read` as well as `checks: read`, and
-          # it was refused with only the latter granted. A --json call fetches just the fields it names, so it
-          # needs neither. The base ref, merge base, head commit and the commits themselves are already in the
-          # prompt and read with git log.
+          # that spans check runs and commit statuses, so it needs both `checks: read` and `statuses: read`, and
+          # was refused with only the first granted. A --json call fetches just the fields it names, so this job
+          # asks for neither, and no caller needs to grant either. The base ref, merge base, head commit and the
+          # commits themselves are already in the prompt and read with git log.
           # `gh pr diff` has no --json or --jq, and its --template is a Go template that reaches neither files nor
           # the environment, so it needs no rule. The review reads its skills as files, so
           # --disable-slash-commands and the denied
