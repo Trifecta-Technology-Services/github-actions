@@ -10,9 +10,9 @@ name: Security Review
 # .github/security-review/scan-instructions.txt. Changing the review is a change to this file.
 #
 # A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
-# checks: read, actions: read and id-token: write. A called workflow cannot exceed its caller's permissions,
-# and a caller that grants less than the job below asks for ends in a startup failure with no jobs, no check
-# runs and no log.
+# actions: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller
+# that grants less than the job below asks for ends in a startup failure with no jobs, no check runs and no
+# log.
 #
 # - The audit uses the skill's full audit mode, scoped to the pull request, with the `quick` profile and a budget of
 #   agent calls (AUDIT_BUDGET). It writes findings.json, the coverage ledger and its reports outside the checkout,
@@ -111,7 +111,6 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
-      checks: read # So `gh pr view` can read the status check rollup, without which it prints nothing
       actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
       id-token: write
 
@@ -447,9 +446,12 @@ jobs:
           #   everything in it. The audit could put that in summary.md, which it may write, and publish it with
           #   the wrapper. Denying the filter by name does not hold: gh's parser takes the short flags joined
           #   (`-cq 'env.HOME'`, with a later `--comments=false`), and quoting hides any spelling of it from a
-          #   rule that matches the text of a command (`--j''q`). Only an exact rule closes it. `gh pr diff` has
-          #   no --json or --jq, and --template is a Go template that reaches neither files nor the environment,
-          #   so neither needs a rule.
+          #   rule that matches the text of a command (`--j''q`). Only an exact rule closes it. The call names one
+          #   field rather than using the plain `--comments` view, which fetches statusCheckRollup: that spans
+          #   check runs and commit statuses, so it needs both `checks: read` and `statuses: read`, and was
+          #   refused with only the first granted. A rule may hold no comma either, so one field per call is the
+          #   only shape available. `gh pr diff` has no --json or --jq, and --template is a Go template that
+          #   reaches neither files nor the environment, so neither needs a rule.
           # - `gh pr comment` is denied outright. Its -F/--body-file option publishes a file, and no deny rule
           #   catches every spelling of it (`-F /p`, `-F/p`, `--body-file=/p`), as `Bash(gh pr comment *-F *)` did
           #   not. The summary goes through the post-summary wrapper, which takes no arguments and posts one fixed
@@ -473,7 +475,7 @@ jobs:
             --add-dir ${{ runner.temp }}/claude-security
             --add-dir ${{ runner.temp }}/security-audit-skill/skills/security-audit
             --add-dir ${{ runner.temp }}/security-audit
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view ${{ github.event.pull_request.number }} --comments),Bash(${{ runner.temp }}/audit-bin/git-diff:*),Bash(git log:*),Bash(git show:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(${{ runner.temp }}/audit-bin/validate-findings),Bash(${{ runner.temp }}/audit-bin/validate-coverage-ledger),Bash(${{ runner.temp }}/audit-bin/post-summary)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view ${{ github.event.pull_request.number }} --json comments),Bash(${{ runner.temp }}/audit-bin/git-diff:*),Bash(git log:*),Bash(git show:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(${{ runner.temp }}/audit-bin/validate-findings),Bash(${{ runner.temp }}/audit-bin/validate-coverage-ledger),Bash(${{ runner.temp }}/audit-bin/post-summary)"
             --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(node:*),Bash(gh pr comment:*),Bash(git blame:*),Bash(git diff:*),Bash(git *--contents*),Bash(git *--output*),Bash(git *--no-index*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
           prompt: |
             REPO: ${{ github.repository }}
@@ -548,12 +550,12 @@ jobs:
             ## Ground rules
 
             - You are read-only on the repository. You can use read-only git commands (`git log`, `git show`,
-              `git ls-files`), `gh pr diff`, `gh pr view <PR NUMBER> --comments`, Read, Grep, Glob, subagents,
-              Write and Edit inside OUTPUT DIR, and the four wrappers GIT DIFF, VALIDATE FINDINGS, VALIDATE LEDGER
-              and POST SUMMARY. `git blame`, `gh pr comment`, `node`, `gh pr view` with any other arguments, and
-              anything else that runs code or chooses a file for a command to read or publish, are denied. You
-              cannot build, run tests or scripts, install anything, fetch web pages, or edit the repository, so
-              don't try.
+              `git ls-files`), `gh pr diff`, `gh pr view <PR NUMBER> --json comments`, Read, Grep, Glob,
+              subagents, Write and Edit inside OUTPUT DIR, and the four wrappers GIT DIFF, VALIDATE FINDINGS,
+              VALIDATE LEDGER and POST SUMMARY. `git blame`, `gh pr comment`, `node`, `gh pr view` with any
+              other arguments or field, and anything else that runs code or chooses a file for a command to read
+              or publish, are denied. You cannot build, run tests or scripts, install anything, fetch web pages,
+              or edit the repository, so don't try.
             - **Never type `git diff`.** It is denied, and every diff goes through GIT DIFF instead, which takes
               the same revisions and pathspecs but refuses an option. The last audit of this repository wasted ten
               of its turns typing `git diff`, being refused, and trying again. One more thing to know: a refusal
@@ -608,8 +610,8 @@ jobs:
                Privacy) and the severity, for example `**Security, High.**` Then say what is wrong, the attack (who
                does what, and what they get), and the smallest fix. Add a suggestion block only when committing it
                fixes the problem completely. If the line isn't in the diff, put the finding in the summary instead.
-            2. Just before you post the summary, run `gh pr view <PR NUMBER> --comments` once more, and leave out
-               anything that has been posted since you started. Run it exactly as written, on its own, with
+            2. Just before you post the summary, run `gh pr view <PR NUMBER> --json comments` once more, and leave
+               out anything that has been posted since you started. Run it exactly as written, on its own, with
                nothing piped onto it: that one command is allowed and no other spelling of it is.
             3. Post exactly one summary comment, even when you found nothing: write it to
                `<OUTPUT DIR>/summary.md`, then run POST SUMMARY, which posts that file and records the comment's
