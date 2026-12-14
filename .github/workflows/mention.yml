@@ -1,0 +1,102 @@
+name: Claude Mention
+
+# Answers @claude in issues, pull request comments and reviews, by claude[bot]: Claude replies, and pushes a fix to
+# the pull request's branch when asked. Without a caller of this workflow a mention still gets a 👀 from the Claude
+# GitHub App, which reacts to every mention itself, but nothing follows: the 👀 does not mean a run started.
+#
+# A reusable workflow. A short caller, .github/workflows/claude.yml, calls it and holds the triggers and the calling
+# job's permissions and nothing else. Unlike the two reviews it needs no instructions file: Claude does what the
+# comment asks.
+#
+# A caller must declare `permissions` on its calling job: contents: read, pull-requests: read, issues: read,
+# actions: read and id-token: write. A called workflow cannot exceed its caller's permissions, and a caller that
+# grants less than the job below asks for ends in a startup failure with no jobs, no check runs and no log.
+#
+# - A change to a caller takes effect only once merged. Top-level comments and issues run the default branch's
+#   caller. Inline review comments and reviews run the pull request's merged copy, but claude-code-action refuses
+#   one that differs from the default branch's.
+# - The mention check is on the steps, not the job: a job-level `if` that is false records the check as "Skipped" on
+#   every pull request review, so the job runs on every event and passes quietly when nobody mentioned @claude. For
+#   the same reason a caller's job has no `if`. contains() ignores case, and so does the action's own trigger
+#   check, so @Claude works too.
+# - The action answers only people with write access to the repository, and never a bot, so claude[bot]'s own
+#   review comments start nothing. It skips such a mention without failing. Unlike the reviews there is no gate to
+#   turn that red: a mention from someone who may not write to the repository is not a failure.
+# - Claude writes with the App's token, not this workflow's, so the job itself asks only for read access.
+#
+# Needs: the Claude GitHub App installed on the calling repository, and its CLAUDE_CODE_OAUTH_TOKEN secret passed in
+# by the caller. Actions are pinned to commit SHAs, the same ones code-review.yml and security-review.yml use.
+#
+# Inputs and flags: https://github.com/anthropics/claude-code-action/blob/v1/docs/usage.md
+
+on:
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: >-
+          The calling repository's Claude Code OAuth token. Passed by name rather than inherited, so the caller
+          states exactly which secret the job gets.
+        required: true
+
+jobs:
+  respond:
+    # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
+    # "Claude Mention / Respond".
+    name: Respond
+    runs-on: ubuntu-latest
+    # Inside a called workflow, github.event_name and github.event are the caller's.
+    env:
+      MENTIONED: >-
+        ${{
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
+        (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) }}
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+      actions: read # Lets Claude read CI results on pull requests
+    steps:
+      - name: No @claude mention, nothing to do
+        if: env.MENTIONED != 'true'
+        run: echo "No @claude mention in this event."
+
+      - name: Checkout repository
+        if: env.MENTIONED == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The action fetches the pull request's head (or an issue's base branch) with git before it sets up its own
+      # token, so in a private repository that fetch needs a credential. Persisting checkout's would not do: since
+      # checkout v6 it is loaded through includeIf, which the action's clean-up misses, and Claude's pushes would then
+      # go out with this read-only token. The action replaces this URL with its own token before Claude starts. A
+      # public repository needs none, so the step is skipped there.
+      - name: Let the action fetch the private repository
+        if: env.MENTIONED == 'true' && github.event.repository.private
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+      - name: Run Claude Code
+        if: env.MENTIONED == 'true'
+        id: claude
+        uses: anthropics/claude-code-action@049c5bbf3a632cd986fcde8672f2286fd14b0589 # v1.0.294
+        env:
+          # Subagents run in the background by default, and the run ends when Claude ends its turn, which would kill
+          # them mid-run. With background tasks off, each agent runs in the foreground and Claude waits for its report.
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          additional_permissions: |
+            actions: read
+          # --settings turns off the plugins that callers' .claude/settings.json files enable for people's sessions
+          # (Ponytail, Matt Pocock's skills, Impeccable, Hallmark, and TRI30-Workflows' offline TRIRIGA workflows
+          # plugin): their hooks would otherwise run here, next to this job's tokens. Flag settings outrank project
+          # settings, and a `false` for a plugin a repository doesn't enable changes nothing, so the list is every
+          # caller's plugins together: add one here when a caller enables a new plugin. The reviews do the same.
+          claude_args: |
+            --settings '{"enabledPlugins":{"ponytail@ponytail":false,"mattpocock-skills@mattpocock":false,"impeccable@impeccable":false,"hallmark@hallmark":false,"tririga-workflows-offline@tririga":false}}'
