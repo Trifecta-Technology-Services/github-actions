@@ -104,10 +104,13 @@ jobs:
     # either way and only the colour changes. Review such a pull request's security by hand.
     # Not on drafts: they are reviewed once they are marked ready for review.
     # Not on runs Dependabot starts. Such a run gets only Dependabot secrets, so it has no token to review with.
-    # github.actor is whoever started the run, not the pull request's author: a person's push to a Dependabot branch
-    # does start this job.
+    # github.actor is whoever started the run, not the pull request's author.
+    # Only on pull requests opened by someone with access to the repository: its owner, a member of the
+    # organization that owns it, or a collaborator. One opened by anyone else is skipped even when a person pushes
+    # to it, as on a Dependabot pull request, whose commits and changes come from a package strangers publish.
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository
             && github.actor != 'dependabot[bot]'
+            && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
             && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -467,12 +470,13 @@ jobs:
           #   `gh pr status`, `gh issue`, `gh search`, `gh run`), which keeps the audit to the comments the wrapper
           #   gives it. Claude Code 2.1.336 refuses them without a rule (a probe on 14/12/2026 tried each,
           #   `gh pr view --json comments` included), but its source lists them as read-only, so a later version
-          #   may not. `gh pr diff` has no --json or --jq, and --template is a Go template that reaches neither
-          #   files nor the environment, so it needs no rule.
+          #   may not. `gh pr diff` is denied as well: it shows any pull request, by number, URL or --repo, here or
+          #   in another repository, so it could show the audit a stranger's. The audit reads its own pull request's
+          #   changes through the git-diff wrapper.
           # - `gh pr comment` is denied outright. Its -F/--body-file option publishes a file, and no deny rule
           #   catches every spelling of it (`-F /p`, `-F/p`, `--body-file=/p`), as `Bash(gh pr comment *-F *)` did
           #   not. The summary goes through the post-summary wrapper, which takes no arguments and posts one fixed
-          #   file. `gh pr diff` and the pr-comments wrapper read the pull request only.
+          #   file. The pr-comments wrapper reads this pull request only.
           # - The skill's validators go through their own wrappers, each by absolute path and with no arguments, so
           #   `Bash(node:*)` can be denied. claude-code-action's untrusted-pull-request guard denies it anyway when
           #   the pull request's author is a bot, which would otherwise leave the audit unable to validate anything.
@@ -481,6 +485,13 @@ jobs:
           #   on any variable it can't work out before the command runs: a probe with dummy secrets on 14/12/2026 got
           #   none of them through, with blockReadsOutsideWorkingDirectories on or off. The rules keep that true if a
           #   later Claude Code counts one of them as read-only, since the audit can publish what it prints.
+          # - The tools that reach outside this job are denied: SendMessage and ListAgents (other Claude sessions,
+          #   cloud ones included when a session has cloud access), RemoteTrigger (the account's cloud scheduled
+          #   tasks and their run logs), PushNotification (the account holder's devices) and DesignSync (the
+          #   account's claude.ai designs). The audit uses none of them. A probe of Claude Code 2.1.336 with dummy
+          #   secrets on 14/12/2026 found SendMessage running with no approval in this permission mode, while
+          #   RemoteTrigger's `run` was refused for want of one. Monitor, which also runs shell commands, refused
+          #   everything Bash refuses, so it needs no rule.
           # The audit follows Cloudflare's skill alone, which Claude reads from SKILL DIR. --disable-slash-commands
           # turns off every other skill and slash command (the repository's own .claude/skills among them), and the
           # Skill tool is denied. --setting-sources user loads neither the project's .claude/settings.json nor a
@@ -497,8 +508,8 @@ jobs:
             --add-dir ${{ runner.temp }}/claude-security
             --add-dir ${{ runner.temp }}/security-audit-skill/skills/security-audit
             --add-dir ${{ runner.temp }}/security-audit
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(${{ runner.temp }}/audit-bin/pr-comments),Bash(${{ runner.temp }}/audit-bin/git-diff:*),Bash(git log:*),Bash(git show:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(${{ runner.temp }}/audit-bin/validate-findings),Bash(${{ runner.temp }}/audit-bin/validate-coverage-ledger),Bash(${{ runner.temp }}/audit-bin/post-summary)"
-            --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(node:*),Bash(gh pr comment:*),Bash(git blame:*),Bash(git diff:*),Bash(git *--contents*),Bash(git *--output*),Bash(git *--no-index*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Bash(env:*),Bash(printenv:*),Bash(set:*),Bash(export:*),Bash(declare:*),Bash(typeset:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh pr status:*),Bash(gh issue:*),Bash(gh search:*),Bash(gh run:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(${{ runner.temp }}/audit-bin/pr-comments),Bash(${{ runner.temp }}/audit-bin/git-diff:*),Bash(git log:*),Bash(git show:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(${{ runner.temp }}/audit-bin/validate-findings),Bash(${{ runner.temp }}/audit-bin/validate-coverage-ledger),Bash(${{ runner.temp }}/audit-bin/post-summary)"
+            --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(node:*),Bash(gh pr comment:*),Bash(git blame:*),Bash(git diff:*),Bash(git *--contents*),Bash(git *--output*),Bash(git *--no-index*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Bash(env:*),Bash(printenv:*),Bash(set:*),Bash(export:*),Bash(declare:*),Bash(typeset:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh pr status:*),Bash(gh issue:*),Bash(gh search:*),Bash(gh run:*),Bash(gh pr diff:*),SendMessage,ListAgents,RemoteTrigger,PushNotification,DesignSync"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
@@ -573,9 +584,9 @@ jobs:
             ## Ground rules
 
             - You are read-only on the repository. You can use read-only git commands (`git log`, `git show`,
-              `git ls-files`), `gh pr diff`, Read, Grep, Glob, subagents, Write and Edit inside OUTPUT DIR, and
-              the five wrappers GIT DIFF, PR COMMENTS, VALIDATE FINDINGS, VALIDATE LEDGER and POST SUMMARY.
-              `git blame`, `gh pr comment`, `node`, `gh api`, `gh pr view`, `gh pr list`, `gh pr status`,
+              `git ls-files`), Read, Grep, Glob, subagents, Write and Edit inside OUTPUT DIR, and the five
+              wrappers GIT DIFF, PR COMMENTS, VALIDATE FINDINGS, VALIDATE LEDGER and POST SUMMARY. `git blame`,
+              `gh pr comment`, `gh pr diff`, `node`, `gh api`, `gh pr view`, `gh pr list`, `gh pr status`,
               `gh issue`, `gh search` and `gh run` in any form, and anything else that runs code or chooses a file
               for a command to read or publish, are denied. PR COMMENTS and EARLIER COMMENTS hold only what
               claude[bot] and the people with access to the repository wrote: comments from anyone else are left
