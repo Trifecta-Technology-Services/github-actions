@@ -1,8 +1,8 @@
 # github-actions
 
-Shared GitHub Actions workflows: Claude's code review and security review of a pull request, and Claude's answer
-to an `@claude` mention, held once here and called from every repository that runs them. This repository is public, so any repository can call them, public
-or private, in any account or organisation.
+Shared GitHub Actions workflows: Claude's code review and security review of a pull request, and Claude's answer to
+an `@claude` mention, held once here and called from every repository that runs them. This repository is public, so
+any repository can call them, public or private, in any account or organisation.
 
 | Workflow | What it does |
 | --- | --- |
@@ -89,10 +89,12 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 
-It needs the App and the secret, but no instructions file. Give the calling job no `if`: the mention check is on
-the called job's steps, so a review that doesn't mention `@claude` passes quietly instead of adding a "Skipped"
-check. In a private repository the called job lets the action fetch with the caller's token; a public one needs
-nothing extra. It only takes effect once merged: top-level comments and issues run the default branch's caller.
+It needs the App and the secret, but no instructions file. Give the calling job no `if`: the mention check is on the
+called job's steps, so a review that doesn't mention `@claude` passes quietly instead of adding a "Skipped" check.
+Give it no concurrency group either: bot review comments arrive in bursts, and each would cancel a waiting mention
+run in the same group. In a private repository the called job lets the action fetch with the caller's token; a
+public one needs nothing extra. It only takes effect once merged: top-level comments and issues run the default
+branch's caller.
 
 The review rules, the pinned action and skill SHAs, the audit budget and the gates all live here, so changing the
 review everywhere takes one pull request in this repository.

@@ -19,6 +19,9 @@ name: Claude Mention
 #   every pull request review, so the job runs on every event and passes quietly when nobody mentioned @claude. For
 #   the same reason a caller's job has no `if`. contains() ignores case, and so does the action's own trigger
 #   check, so @Claude works too.
+# - A caller has no concurrency group, on purpose. GitHub keeps one waiting run per group and cancels it when a
+#   newer one arrives, and every bot review comment runs this job, so a group would let them cancel a waiting
+#   mention silently. Parallel runs can at worst collide on a push, and that failure shows in the run's reply.
 # - The action answers only people with write access to the repository, and never a bot, so claude[bot]'s own
 #   review comments start nothing. It skips such a mention without failing. Unlike the reviews there is no gate to
 #   turn that red: a mention from someone who may not write to the repository is not a failure.
