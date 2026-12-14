@@ -459,6 +459,11 @@ jobs:
           # - The skill's validators go through their own wrappers, each by absolute path and with no arguments, so
           #   `Bash(node:*)` can be denied. claude-code-action's untrusted-pull-request guard denies it anyway when
           #   the pull request's author is a bot, which would otherwise leave the audit unable to validate anything.
+          # - The commands that print the environment (`env`, `printenv`, `set`, `export`, `declare`, `typeset`) are
+          #   denied by name. Claude Code 2.1.336 refuses them already, as it refuses `echo $VAR`, `printf` or `[[ ]]`
+          #   on any variable it can't work out before the command runs: a probe with dummy secrets on 14/12/2026 got
+          #   none of them through, with blockReadsOutsideWorkingDirectories on or off. The rules keep that true if a
+          #   later Claude Code counts one of them as read-only, since the audit can publish what it prints.
           # The audit follows Cloudflare's skill alone, which Claude reads from SKILL DIR. --disable-slash-commands
           # turns off every other skill and slash command (the repository's own .claude/skills among them), and the
           # Skill tool is denied. --setting-sources user loads neither the project's .claude/settings.json nor a
@@ -476,7 +481,7 @@ jobs:
             --add-dir ${{ runner.temp }}/security-audit-skill/skills/security-audit
             --add-dir ${{ runner.temp }}/security-audit
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh api --paginate repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments),Bash(${{ runner.temp }}/audit-bin/git-diff:*),Bash(git log:*),Bash(git show:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(${{ runner.temp }}/audit-bin/validate-findings),Bash(${{ runner.temp }}/audit-bin/validate-coverage-ledger),Bash(${{ runner.temp }}/audit-bin/post-summary)"
-            --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(node:*),Bash(gh pr comment:*),Bash(git blame:*),Bash(git diff:*),Bash(git *--contents*),Bash(git *--output*),Bash(git *--no-index*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*)"
+            --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(node:*),Bash(gh pr comment:*),Bash(git blame:*),Bash(git diff:*),Bash(git *--contents*),Bash(git *--output*),Bash(git *--no-index*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Bash(env:*),Bash(printenv:*),Bash(set:*),Bash(export:*),Bash(declare:*),Bash(typeset:*)"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
