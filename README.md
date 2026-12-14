@@ -1,15 +1,16 @@
 # github-actions
 
-Shared GitHub Actions workflows: Claude's code review and security review of a pull request, held once here and
-called from every repository that runs them. This repository is public, so any repository can call them, public
-or private, in any account or organisation.
+Shared GitHub Actions workflows: Claude's code review and security review of a pull request, and Claude's answer to
+an `@claude` mention, held once here and called from every repository that runs them. This repository is public, so
+any repository can call them, public or private, in any account or organisation.
 
 | Workflow | What it does |
 | --- | --- |
 | [`code-review.yml`](.github/workflows/code-review.yml) | Code review of a pull request by `claude[bot]`. It reads whole files and their callers, not just the diff, and posts one inline comment per finding plus a summary. |
 | [`security-review.yml`](.github/workflows/security-review.yml) | Security and privacy audit of a pull request, following Cloudflare's [security-audit-skill](https://github.com/cloudflare/security-audit-skill) at a pinned commit. It runs after the repository's other checks and doesn't repeat what the code review already posted. |
+| [`mention.yml`](.github/workflows/mention.yml) | Answers `@claude` in an issue, a pull request comment or a review, by `claude[bot]`: Claude replies, and pushes a fix to the pull request's branch when asked. |
 
-Both are `on: workflow_call` only and never run on this repository's own pull requests. Each file's
+All three are `on: workflow_call` only and never run on this repository's own pull requests. Each file's
 header comment is the full description of what it does, what it needs and when its check goes red.
 
 ## Calling a review
@@ -56,6 +57,45 @@ The calling repository also needs:
 Both reviews read these instruction files from the pull request's base branch, so a pull request can't change the
 rules it is reviewed under.
 
+## Calling the mention workflow
+
+Without it, an `@claude` mention gets a 👀 from the Claude GitHub App, which reacts to every mention itself, and
+nothing else. The caller is `.github/workflows/claude.yml`:
+
+```yaml
+name: Claude Mention
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  issues:
+    types: [opened, assigned]
+  pull_request_review:
+    types: [submitted]
+
+jobs:
+  mention:
+    name: Claude Mention
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+      id-token: write
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/mention.yml@main
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+It needs the App and the secret, but no instructions file. Give the calling job no `if`: the mention check is on the
+called job's steps, so a review that doesn't mention `@claude` passes quietly instead of adding a "Skipped" check.
+Give it no concurrency group either: bot review comments arrive in bursts, and each would cancel a waiting mention
+run in the same group. In a private repository the called job lets the action fetch with the caller's token; a
+public one needs nothing extra. It only takes effect once merged: top-level comments and issues run the default
+branch's caller.
+
 The review rules, the pinned action and skill SHAs, the audit budget and the gates all live here, so changing the
 review everywhere takes one pull request in this repository.
 
@@ -86,10 +126,14 @@ review everywhere takes one pull request in this repository.
 
 ## Changing the workflows
 
-- **Every skipped run must still fail.** When `claude-code-action` refuses to run, it exits successfully. Both
-  workflows end with a gate step that turns an empty `steps.<id>.outputs.conclusion` into a red check. Keep that
+- **Every skipped review must still fail.** When `claude-code-action` refuses to run, it exits successfully. Both
+  reviews end with a gate step that turns an empty `steps.<id>.outputs.conclusion` into a red check. Keep that
   gate, and every allow and deny rule, in these files rather than in a caller, where they would be easy to leave
-  out.
+  out. `mention.yml` has no gate on purpose: the action skips a mention from someone without write access, and
+  that is not a failure.
+- **Keep the plugin list complete.** Each workflow's `--settings` turns off the plugins the calling repositories'
+  `.claude/settings.json` files enable, so their hooks don't run next to the job's tokens. When a caller enables a
+  new plugin, add it to every workflow that caller runs.
 - **`outcome` and `outputs.conclusion` mean different things.** `steps.<id>.outcome` says whether the step ran.
   It is `success` even when the action skipped. `outputs.conclusion` is empty when Claude never ran. The gate
   needs both to give the right reason.
