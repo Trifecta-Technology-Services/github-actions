@@ -36,6 +36,9 @@ name: Claude Mention
 #   leaves it to a classifier. So Claude can't fetch an outsider's issue or comment, or a web page, even when asked:
 #   it edits, commits, pushes and reads CI results, and runs no tests. The deny list keeps gh and the web tools out
 #   if a later Claude Code counts one as read-only, and the commands that print the environment, as in the reviews.
+#   It also denies, as the reviews do, the tools that reach outside this job: SendMessage and ListAgents (other
+#   Claude sessions), RemoteTrigger (the account's cloud scheduled tasks), PushNotification and DesignSync.
+#   SendMessage runs with no approval even in this mode: a probe of Claude Code 2.1.336 found so on 14/12/2026.
 # - Claude writes with the App's token, not this workflow's, so the job itself asks only for read access.
 #
 # Needs: the Claude GitHub App installed on the calling repository, and its CLAUDE_CODE_OAUTH_TOKEN secret passed in
@@ -172,4 +175,4 @@ jobs:
           claude_args: |
             --settings '{"enabledPlugins":{"ponytail@ponytail":false,"mattpocock-skills@mattpocock":false,"impeccable@impeccable":false,"hallmark@hallmark":false,"tririga-workflows-offline@tririga":false}}'
             --permission-mode acceptEdits
-            --disallowedTools "WebFetch,WebSearch,Bash(gh:*),Bash(env:*),Bash(printenv:*),Bash(set:*),Bash(export:*),Bash(declare:*),Bash(typeset:*)"
+            --disallowedTools "WebFetch,WebSearch,Bash(gh:*),Bash(env:*),Bash(printenv:*),Bash(set:*),Bash(export:*),Bash(declare:*),Bash(typeset:*),SendMessage,ListAgents,RemoteTrigger,PushNotification,DesignSync"
