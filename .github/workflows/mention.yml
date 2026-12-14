@@ -22,9 +22,20 @@ name: Claude Mention
 # - A caller has no concurrency group, on purpose. GitHub keeps one waiting run per group and cancels it when a
 #   newer one arrives, and every bot review comment runs this job, so a group would let them cancel a waiting
 #   mention silently. Parallel runs can at worst collide on a push, and that failure shows in the run's reply.
-# - The action answers only people with write access to the repository, and never a bot, so claude[bot]'s own
-#   review comments start nothing. It skips such a mention without failing. Unlike the reviews there is no gate to
-#   turn that red: a mention from someone who may not write to the repository is not a failure.
+# - Only what people with access to the repository wrote reaches Claude: its owner, its organization's members and
+#   its collaborators. In a public repository anyone else can comment, review or open an issue, and Claude writes
+#   with the App's token. A mention by anyone else is skipped quietly. The action would refuse it too, since it
+#   answers only people with write access and never a bot, but it checks whoever sent the event, and an issue
+#   transferred in arrives as `opened` by whoever moved it, with its author's text.
+# - A mention on an issue or pull request that someone without access opened fails, saying why: its text would
+#   reach Claude. Dependabot's pull requests count, since their release notes are written upstream.
+# - Claude reads only those people's comments and reviews, and claude[bot]'s. The action reads everyone's unless
+#   include_comments_by_actor lists whose to keep, so a step lists them. The action already leaves out hidden
+#   comments and any text edited after the mention.
+# - --permission-mode acceptEdits refuses every command that no rule allows, where the action's default, auto mode,
+#   leaves it to a classifier. So Claude can't fetch an outsider's issue or comment, or a web page, even when asked:
+#   it edits, commits, pushes and reads CI results, and runs no tests. The deny list keeps gh and the web tools out
+#   if a later Claude Code counts one as read-only, and the commands that print the environment, as in the reviews.
 # - Claude writes with the App's token, not this workflow's, so the job itself asks only for read access.
 #
 # Needs: the Claude GitHub App installed on the calling repository, and its CLAUDE_CODE_OAUTH_TOKEN secret passed in
@@ -54,7 +65,18 @@ jobs:
         (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
         (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
         (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
-        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) }}
+        (github.event_name == 'issues' && github.event.action == 'opened' &&
+          (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) }}
+      # Whether the mention's author has access: a comment's or a review's author, or the issue's when the issue is
+      # the mention. In a comment's event github.event.issue is the thread, so the comment comes first.
+      BY_APPROVED: >-
+        ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),
+        github.event.comment.author_association || github.event.review.author_association ||
+        github.event.issue.author_association) }}
+      # Whether the author of the issue or pull request that the mention is on has access.
+      ON_APPROVED: >-
+        ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),
+        github.event.issue.author_association || github.event.pull_request.author_association) }}
     permissions:
       contents: read
       pull-requests: read
@@ -66,8 +88,46 @@ jobs:
         if: env.MENTIONED != 'true'
         run: echo "No @claude mention in this event."
 
+      - name: Not by someone with access, nothing to do
+        if: env.MENTIONED == 'true' && env.BY_APPROVED != 'true'
+        run: echo "The mention's author is not the repository's owner, a member of its organization or a collaborator."
+
+      - name: Refuse a thread opened by someone without access
+        if: env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED != 'true'
+        env:
+          OPENER: ${{ github.event.issue.user.login || github.event.pull_request.user.login }}
+        run: |
+          echo "::error::Claude answers only on issues and pull requests opened by people with access to this repository. $OPENER opened this one, so their text would reach Claude. To have Claude act on it, open an issue yourself that says what it should do, and mention @claude there."
+          exit 1
+
+      # The action gives Claude the thread's comments and reviews by everyone unless include_comments_by_actor lists
+      # whose to keep, and keeps them all if the list is empty: claude[bot] is always on it, so it never is.
+      - name: List whose comments Claude may read
+        if: env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true'
+        id: readable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          IS_PR: ${{ (github.event.issue.pull_request || github.event.pull_request) && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          approved='.[] | select(.user.login == "claude[bot]" or .author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | .user.login'
+          list="$RUNNER_TEMP/claude-readable-authors"
+          {
+            echo 'claude[bot]'
+            gh api --paginate "repos/$REPO/issues/$NUMBER/comments" --jq "$approved"
+            if [ "$IS_PR" = true ]; then
+              gh api --paginate "repos/$REPO/pulls/$NUMBER/comments" --jq "$approved"
+              gh api --paginate "repos/$REPO/pulls/$NUMBER/reviews" --jq "$approved"
+            fi
+          } > "$list"
+          authors=$(sort -u "$list" | paste -sd, -)
+          echo "Claude reads the comments and reviews of: $authors"
+          echo "authors=$authors" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
-        if: env.MENTIONED == 'true'
+        if: env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
@@ -79,13 +139,18 @@ jobs:
       # go out with this read-only token. The action replaces this URL with its own token before Claude starts. A
       # public repository needs none, so the step is skipped there.
       - name: Let the action fetch the private repository
-        if: env.MENTIONED == 'true' && github.event.repository.private
+        if: >-
+          env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true' &&
+          github.event.repository.private
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
+      # An empty list would let everyone's comments through, so Claude never starts without one.
       - name: Run Claude Code
-        if: env.MENTIONED == 'true'
+        if: >-
+          env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true' &&
+          steps.readable.outputs.authors != ''
         id: claude
         uses: anthropics/claude-code-action@049c5bbf3a632cd986fcde8672f2286fd14b0589 # v1.0.294
         env:
@@ -94,6 +159,7 @@ jobs:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          include_comments_by_actor: ${{ steps.readable.outputs.authors }}
           additional_permissions: |
             actions: read
           # --settings turns off the plugins that callers' .claude/settings.json files enable for people's sessions
@@ -101,5 +167,9 @@ jobs:
           # plugin): their hooks would otherwise run here, next to this job's tokens. Flag settings outrank project
           # settings, and a `false` for a plugin a repository doesn't enable changes nothing, so the list is every
           # caller's plugins together: add one here when a caller enables a new plugin. The reviews do the same.
+          # --permission-mode and --disallowedTools keep Claude from fetching anything itself: see the top of this file.
+          # The last --permission-mode wins, and the action puts these flags after its own.
           claude_args: |
             --settings '{"enabledPlugins":{"ponytail@ponytail":false,"mattpocock-skills@mattpocock":false,"impeccable@impeccable":false,"hallmark@hallmark":false,"tririga-workflows-offline@tririga":false}}'
+            --permission-mode acceptEdits
+            --disallowedTools "WebFetch,WebSearch,Bash(gh:*),Bash(env:*),Bash(printenv:*),Bash(set:*),Bash(export:*),Bash(declare:*),Bash(typeset:*)"
