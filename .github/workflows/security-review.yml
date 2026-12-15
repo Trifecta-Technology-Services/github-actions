@@ -49,9 +49,9 @@ name: Security Review
 #   It is also red when claude-code-action refuses to run because the caller or this file differs from the copy
 #   on the default branch of the repository that holds it. So a pull request that changes either one gets no
 #   security review of itself.
-# - It doesn't run on drafts until they are marked ready, or on runs Dependabot starts. Retargeting a pull request
-#   doesn't review it again either: the earlier review stands until the next push. The note on the caller's
-#   triggers says why nothing reacts to an edit.
+# - It doesn't run on drafts until they are marked ready, on runs Dependabot starts, or on pull requests opened by
+#   someone who can't push to the repository. Retargeting a pull request doesn't review it again either: the earlier
+#   review stands until the next push. The note on the caller's triggers says why nothing reacts to an edit.
 #
 # Needs: the Claude GitHub App installed on the calling repository, and its CLAUDE_CODE_OAUTH_TOKEN secret
 # passed in by the caller. Actions and the skill are pinned to commit SHAs.
@@ -82,36 +82,83 @@ env:
   # "true" turns every "needs validation" record red. The default names them and stays green: this runner has no
   # sandbox, so a lead that only running the code could settle can never be confirmed here.
   BLOCK_ON_NEEDS_VALIDATION: "false"
-  # The comments the audit may read, as a jq condition on one: claude[bot]'s, and those of the people with access
-  # to this repository (its owner, the organization's members and its collaborators). On a public repository
-  # anyone can comment on a pull request, and their text must not reach the audit.
-  APPROVED_AUTHORS: '.user.login == "claude[bot]" or .author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR"'
 
 jobs:
-  audit:
-    # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
-    # "Security Review / Audit". That is the context to require in branch protection; neither workflow's own name
-    # reaches it.
-    name: Audit
-    # Not on pull requests from forks. A fork's pull request gets none of the calling repository's secrets, so
-    # there is no token to review with, and this workflow passes allow_fork_prs: "false" to claude-code-action
-    # below, which therefore ends without running Claude. Stopping the job here instead saves a pointless run of
-    # the whole setup - checkout, skill, wrappers, waiting for the other checks - and stops the gate reporting
-    # the wrong reason: it has no fork case of its own, so an empty conclusion makes it blame the default-branch
-    # validation.
+  author:
+    # Whether the pull request's author can push to this repository, which decides whether the audit job below runs. Its
+    # check appears as "Security Review / Author access".
+    name: Author access
+    # Not on pull requests from forks. A fork's pull request gets none of the calling repository's secrets, so there is
+    # no token to review with, and this workflow passes allow_fork_prs: "false" to claude-code-action below, which
+    # therefore ends without running Claude. Skipping here, which skips the audit job too, saves a pointless run of the
+    # whole setup - checkout, skill, wrappers, waiting for the other checks - and stops the gate reporting the wrong
+    # reason: it has no fork case of its own, so an empty conclusion makes it blame the default-branch validation.
     # The cost, accepted on 06/12/2026: a job skipped by a condition publishes its check as "skipped", which
     # GitHub counts as a pass, so a fork's pull request reads green where it used to read red. It is unreviewed
     # either way and only the colour changes. Review such a pull request's security by hand.
     # Not on drafts: they are reviewed once they are marked ready for review.
     # Not on runs Dependabot starts. Such a run gets only Dependabot secrets, so it has no token to review with.
     # github.actor is whoever started the run, not the pull request's author.
-    # Only on pull requests opened by someone with access to the repository: its owner, a member of the
-    # organization that owns it, or a collaborator. One opened by anyone else is skipped even when a person pushes
-    # to it, as on a Dependabot pull request, whose commits and changes come from a package strangers publish.
+    # Only on pull requests opened by someone who can push to the repository (admin, maintain or write access),
+    # which the step below asks the repository. One opened by anyone else is skipped even when a person pushes to
+    # it, as on a Dependabot pull request, whose commits and changes come from a package strangers publish.
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository
             && github.actor != 'dependabot[bot]'
-            && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
             && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      can-push: ${{ steps.permission.outputs.can-push }}
+      readers: ${{ steps.permission.outputs.readers }}
+
+    steps:
+      # Asks the repository, not github.event.pull_request.author_association. GitHub writes CONTRIBUTOR there for
+      # an organization member whose membership is private, so gating on it (14/12/2026) skipped every review of
+      # such a member's pull requests, and a skipped check reads green. The permission counts access however it
+      # was given: as a collaborator, or through the organization or a team. A stranger gets "read" on a public
+      # repository and "none" on a private one, and so does a bot such as Dependabot.
+      # It also lists whose comments the audit may read: claude[bot]'s, and those of the people who have commented
+      # on the pull request and can push. On a public repository anyone can comment on a pull request, and their
+      # text must not reach the audit. Someone who first comments after this job has run is left out.
+      - name: Check who can push to this repository
+        id: permission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          # A failed lookup fails this job, so the run reads red rather than skipping the audit quietly.
+          # .permission folds maintain into write, and triage into read.
+          permission=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission)
+          if [ "$permission" != admin ] && [ "$permission" != write ]; then
+            echo "::notice::$AUTHOR has $permission access to $REPO, so the audit is skipped. Review this pull request by hand."
+            exit 0
+          fi
+          echo "can-push=true" >> "$GITHUB_OUTPUT"
+
+          commenters="$RUNNER_TEMP/commenters"
+          gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[].user.login' > "$commenters"
+          gh api --paginate "repos/$REPO/pulls/$PR/comments" --jq '.[].user.login' >> "$commenters"
+          readers=('claude[bot]')
+          while read -r login; do
+            permission=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission)
+            case $permission in admin|write) readers+=("$login") ;; esac
+          done < <(sort -u "$commenters")
+          echo "readers=$(jq -cn '$ARGS.positional' --args "${readers[@]}")" >> "$GITHUB_OUTPUT"
+
+  audit:
+    # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
+    # "Security Review / Audit". That is the context to require in branch protection; neither workflow's own name
+    # reaches it.
+    name: Audit
+    needs: author
+    if: ${{ needs.author.outputs.can-push == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -120,6 +167,10 @@ jobs:
       issues: read
       actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
       id-token: write
+    env:
+      # The comments the audit may read, as a jq condition on one: claude[bot]'s, and those of the people who can
+      # push to this repository, as the Author access job listed them.
+      APPROVED_AUTHORS: '.user.login | IN(${{ needs.author.outputs.readers }}[])'
 
     steps:
       - name: Checkout pull request head
