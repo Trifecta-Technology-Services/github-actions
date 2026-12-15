@@ -1,7 +1,8 @@
 name: Claude Code Review
 
 # Thorough automatic review of a pull request, by claude[bot], on every push to it. Not reviewed: drafts until they
-# are marked ready, pull requests from forks, and runs Dependabot starts.
+# are marked ready, pull requests from forks, runs Dependabot starts, and pull requests opened by someone who can't
+# push to the repository.
 #
 # A reusable workflow. A short caller, .github/workflows/claude-code-review.yml, calls it and holds the triggers,
 # the concurrency group and the calling job's permissions and nothing else. What is particular to the repository
@@ -48,17 +49,15 @@ on:
 # the caller's workflow-level concurrency does.
 
 jobs:
-  review:
-    # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
-    # "Claude Code Review / Review". That is the context to require in branch protection; neither workflow's own
-    # name reaches it.
-    name: Review
-    # Not on pull requests from forks. A fork's pull request gets none of the calling repository's secrets, so
-    # there is no token to review with, and this workflow passes allow_fork_prs: "false" to claude-code-action
-    # below, which therefore ends without running Claude. Stopping the job here instead saves a pointless run of
-    # the whole setup - checkout, skill, wrappers, waiting for the other checks - and stops the gate reporting
-    # the wrong reason: it has no fork case of its own, so an empty conclusion makes it blame the default-branch
-    # validation.
+  author:
+    # Whether the pull request's author can push to this repository, which decides whether the review job below runs.
+    # Its check appears as "Claude Code Review / Author access".
+    name: Author access
+    # Not on pull requests from forks. A fork's pull request gets none of the calling repository's secrets, so there is
+    # no token to review with, and this workflow passes allow_fork_prs: "false" to claude-code-action below, which
+    # therefore ends without running Claude. Skipping here, which skips the review job too, saves a pointless run of the
+    # whole setup - checkout, skill, wrappers, waiting for the other checks - and stops the gate reporting the wrong
+    # reason: it has no fork case of its own, so an empty conclusion makes it blame the default-branch validation.
     # The cost, accepted on 06/12/2026: a job skipped by a condition publishes its check as "skipped", which
     # GitHub counts as a pass, so a fork's pull request reads green where it used to read red. It is unreviewed
     # either way and only the colour changes. Review such a pull request by hand.
@@ -66,14 +65,50 @@ jobs:
     # Not on runs Dependabot starts. Such a run gets only Dependabot secrets, so unless a repository has set
     # CLAUDE_CODE_OAUTH_TOKEN as one it has no token to review with, and the caller cannot pass what it cannot
     # read. github.actor is whoever started the run, not the pull request's author.
-    # Only on pull requests opened by someone with access to the repository: its owner, a member of the
-    # organization that owns it, or a collaborator. The review reads the pull request's description, so one
-    # opened by anyone else is skipped even when a person pushes to it, as on a Dependabot pull request, whose
-    # description quotes the release notes of the package it bumps, written by strangers.
+    # Only on pull requests opened by someone who can push to the repository (admin, maintain or write access),
+    # which the step below asks the repository. The review reads the pull request's description, so one opened by
+    # anyone else is skipped even when a person pushes to it, as on a Dependabot pull request, whose description
+    # quotes the release notes of the package it bumps, written by strangers.
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository
             && github.actor != 'dependabot[bot]'
-            && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
             && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      can-push: ${{ steps.permission.outputs.can-push }}
+
+    steps:
+      # Asks the repository, not github.event.pull_request.author_association. GitHub writes CONTRIBUTOR there for
+      # an organization member whose membership is private, so gating on it (14/12/2026) skipped every review of
+      # such a member's pull requests, and a skipped check reads green. The permission counts access however it
+      # was given: as a collaborator, or through the organization or a team. A stranger gets "read" on a public
+      # repository and "none" on a private one, and so does a bot such as Dependabot.
+      - name: Check the author can push to this repository
+        id: permission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          # A failed lookup fails this job, so the run reads red rather than skipping the review quietly.
+          # .permission folds maintain into write, and triage into read.
+          permission=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission)
+          if [ "$permission" = admin ] || [ "$permission" = write ]; then
+            echo "can-push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$AUTHOR has $permission access to $REPO, so the review is skipped. Review this pull request by hand."
+          fi
+
+  review:
+    # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
+    # "Claude Code Review / Review". That is the context to require in branch protection; neither workflow's own
+    # name reaches it.
+    name: Review
+    needs: author
+    if: ${{ needs.author.outputs.can-push == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

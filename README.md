@@ -118,6 +118,11 @@ review everywhere takes one pull request in this repository.
 - **Pull requests from forks.** A fork's pull request gets none of the caller's secrets, so the job is skipped.
   GitHub counts a skipped check as passing, so the check shows green. Review these by hand.
 - **Drafts.** They are reviewed once they're marked ready.
+- **Pull requests opened by someone who can't push to the repository.** A first job, `Author access`, asks the
+  repository for the author's permission, and the review runs only for admin, maintain or write. Anyone else's
+  pull request is skipped even when a person pushes to it: a stranger's, or a bot's such as Dependabot's. The
+  review reads the description, which such an author wrote. Like a fork's, the skipped check shows green, and the
+  `Author access` job leaves a notice on the run. Review these by hand.
 - **Runs started by Dependabot.** These runs get only Dependabot's secrets, so there is no token to review with.
 - **A pull request that changes a review workflow**, here or in a caller. The action refuses to run until the
   change is on the default branch. The check goes red, not silently green, so the gap is visible. Once it has
@@ -146,6 +151,13 @@ review everywhere takes one pull request in this repository.
   `statuses: read`, and no caller grants either. REST avoids it, carries the title and body in one call, and
   takes `--paginate`, so a pull request with many comments is read in full. Each call is allowed as an exact
   rule with no wildcard, because gh's `--jq` filter is gojq and would read the job's environment.
+- **Gate on the repository's permission, not on `author_association`.** In an event payload GitHub reports an
+  organization member whose membership is private as `CONTRIBUTOR`, not `MEMBER`. Gating the reviews on it
+  (14/12/2026) skipped every pull request such a member opened, and the skipped checks read green. The
+  `Author access` job asks `repos/{repo}/collaborators/{login}/permission` instead, which counts access however it
+  was given. A failed lookup fails that job, so the run reads red rather than green. The comment filters
+  (`APPROVED_AUTHORS`, and `approved` in `code-review.yml` and `mention.yml`) and `mention.yml`'s mention checks
+  still match `author_association`, so they leave out a private member's comments and mentions.
 - **`github.repository` is the caller's repository.** Inside a called workflow, `github.repository` names the
   repository under review, not this one. The fork condition and `actions/checkout` both rely on that.
 - **Keep `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"`.** A background subagent still running when Claude's turn
