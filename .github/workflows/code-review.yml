@@ -76,8 +76,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
+      issues: read
     outputs:
       can-push: ${{ steps.permission.outputs.can-push }}
+      readers: ${{ steps.permission.outputs.readers }}
 
     steps:
       # Asks the repository, not github.event.pull_request.author_association. GitHub writes CONTRIBUTOR there for
@@ -85,22 +88,36 @@ jobs:
       # such a member's pull requests, and a skipped check reads green. The permission counts access however it
       # was given: as a collaborator, or through the organization or a team. A stranger gets "read" on a public
       # repository and "none" on a private one, and so does a bot such as Dependabot.
-      - name: Check the author can push to this repository
+      # It also lists whose comments the review may read: claude[bot]'s, and those of the people who have commented
+      # on the pull request and can push. On a public repository anyone can comment on a pull request, and their
+      # text must not reach the review. Someone who first comments after this job has run is left out.
+      - name: Check who can push to this repository
         id: permission
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           # A failed lookup fails this job, so the run reads red rather than skipping the review quietly.
           # .permission folds maintain into write, and triage into read.
           permission=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission)
-          if [ "$permission" = admin ] || [ "$permission" = write ]; then
-            echo "can-push=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ "$permission" != admin ] && [ "$permission" != write ]; then
             echo "::notice::$AUTHOR has $permission access to $REPO, so the review is skipped. Review this pull request by hand."
+            exit 0
           fi
+          echo "can-push=true" >> "$GITHUB_OUTPUT"
+
+          commenters="$RUNNER_TEMP/commenters"
+          gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[].user.login' > "$commenters"
+          gh api --paginate "repos/$REPO/pulls/$PR/comments" --jq '.[].user.login' >> "$commenters"
+          readers=('claude[bot]')
+          while read -r login; do
+            permission=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission)
+            case $permission in admin|write) readers+=("$login") ;; esac
+          done < <(sort -u "$commenters")
+          echo "readers=$(jq -cn '$ARGS.positional' --args "${readers[@]}")" >> "$GITHUB_OUTPUT"
 
   review:
     # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
@@ -137,6 +154,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CONTEXT_DIR: ${{ runner.temp }}/claude-review
+          READERS: ${{ needs.author.outputs.readers }}
         run: |
           set -euo pipefail
           rm -rf "$CONTEXT_DIR"
@@ -157,11 +175,11 @@ jobs:
           merge_base=$(git merge-base "origin/$BASE_REF" "$HEAD_SHA")
 
           # Earlier inline comments (claude[bot]'s and people's replies to them), the pull request's comments, and
-          # claude[bot]'s summaries. The first two hold only what claude[bot] and the people with access to this
-          # repository (its owner, the organization's members and its collaborators) wrote: on a public repository
-          # anyone can comment on a pull request, and their text must not reach the review. The review reads these
-          # files instead of fetching comments, and the commands that would fetch the rest are denied below.
-          approved='.user.login == "claude[bot]" or .author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR"'
+          # claude[bot]'s summaries. The first two hold only what claude[bot] and the people who can push to this
+          # repository wrote, as the Author access job listed them in READERS: on a public repository anyone can
+          # comment on a pull request, and their text must not reach the review. The review reads these files
+          # instead of fetching comments, and the commands that would fetch the rest are denied below.
+          approved=".user.login | IN(${READERS}[])"
           if ! gh api --paginate "repos/$REPO/pulls/$PR/comments" \
               --jq ".[] | select($approved) | {id, in_reply_to_id, author: .user.login, path, line, original_line, commit_id: .original_commit_id, created_at, body}" \
               > "$CONTEXT_DIR/review-comments.jsonl"; then

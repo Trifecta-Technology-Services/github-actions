@@ -82,10 +82,6 @@ env:
   # "true" turns every "needs validation" record red. The default names them and stays green: this runner has no
   # sandbox, so a lead that only running the code could settle can never be confirmed here.
   BLOCK_ON_NEEDS_VALIDATION: "false"
-  # The comments the audit may read, as a jq condition on one: claude[bot]'s, and those of the people with access
-  # to this repository (its owner, the organization's members and its collaborators). On a public repository
-  # anyone can comment on a pull request, and their text must not reach the audit.
-  APPROVED_AUTHORS: '.user.login == "claude[bot]" or .author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR"'
 
 jobs:
   author:
@@ -113,8 +109,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
+      issues: read
     outputs:
       can-push: ${{ steps.permission.outputs.can-push }}
+      readers: ${{ steps.permission.outputs.readers }}
 
     steps:
       # Asks the repository, not github.event.pull_request.author_association. GitHub writes CONTRIBUTOR there for
@@ -122,22 +121,36 @@ jobs:
       # such a member's pull requests, and a skipped check reads green. The permission counts access however it
       # was given: as a collaborator, or through the organization or a team. A stranger gets "read" on a public
       # repository and "none" on a private one, and so does a bot such as Dependabot.
-      - name: Check the author can push to this repository
+      # It also lists whose comments the audit may read: claude[bot]'s, and those of the people who have commented
+      # on the pull request and can push. On a public repository anyone can comment on a pull request, and their
+      # text must not reach the audit. Someone who first comments after this job has run is left out.
+      - name: Check who can push to this repository
         id: permission
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           # A failed lookup fails this job, so the run reads red rather than skipping the audit quietly.
           # .permission folds maintain into write, and triage into read.
           permission=$(gh api "repos/$REPO/collaborators/$AUTHOR/permission" --jq .permission)
-          if [ "$permission" = admin ] || [ "$permission" = write ]; then
-            echo "can-push=true" >> "$GITHUB_OUTPUT"
-          else
+          if [ "$permission" != admin ] && [ "$permission" != write ]; then
             echo "::notice::$AUTHOR has $permission access to $REPO, so the audit is skipped. Review this pull request by hand."
+            exit 0
           fi
+          echo "can-push=true" >> "$GITHUB_OUTPUT"
+
+          commenters="$RUNNER_TEMP/commenters"
+          gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[].user.login' > "$commenters"
+          gh api --paginate "repos/$REPO/pulls/$PR/comments" --jq '.[].user.login' >> "$commenters"
+          readers=('claude[bot]')
+          while read -r login; do
+            permission=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission)
+            case $permission in admin|write) readers+=("$login") ;; esac
+          done < <(sort -u "$commenters")
+          echo "readers=$(jq -cn '$ARGS.positional' --args "${readers[@]}")" >> "$GITHUB_OUTPUT"
 
   audit:
     # A called job's check is named "<the caller's job name> / <this job's name>", so this one appears as
@@ -154,6 +167,10 @@ jobs:
       issues: read
       actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
       id-token: write
+    env:
+      # The comments the audit may read, as a jq condition on one: claude[bot]'s, and those of the people who can
+      # push to this repository, as the Author access job listed them.
+      APPROVED_AUTHORS: '.user.login | IN(${{ needs.author.outputs.readers }}[])'
 
     steps:
       - name: Checkout pull request head

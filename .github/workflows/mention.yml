@@ -22,9 +22,9 @@ name: Claude Mention
 # - A caller has no concurrency group, on purpose. GitHub keeps one waiting run per group and cancels it when a
 #   newer one arrives, and every bot review comment runs this job, so a group would let them cancel a waiting
 #   mention silently. Parallel runs can at worst collide on a push, and that failure shows in the run's reply.
-# - Only what people with access to the repository wrote reaches Claude: its owner, its organization's members and
-#   its collaborators. In a public repository anyone else can comment, review or open an issue, and Claude writes
-#   with the App's token. A mention by anyone else is skipped quietly. The action would refuse it too, since it
+# - Only what people who can push to the repository wrote reaches Claude: admin, maintain or write access, asked of the
+#   repository for each author. In a public repository anyone else can comment, review or open an issue, and Claude
+#   writes with the App's token. A mention by anyone else is skipped quietly. The action would refuse it too, since it
 #   answers only people with write access and never a bot, but it checks whoever sent the event, and an issue
 #   transferred in arrives as `opened` by whoever moved it, with its author's text.
 # - A mention on an issue or pull request that someone without access opened fails, saying why: its text would
@@ -70,16 +70,6 @@ jobs:
         (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
         (github.event_name == 'issues' && github.event.action == 'opened' &&
           (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) }}
-      # Whether the mention's author has access: a comment's or a review's author, or the issue's when the issue is
-      # the mention. In a comment's event github.event.issue is the thread, so the comment comes first.
-      BY_APPROVED: >-
-        ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),
-        github.event.comment.author_association || github.event.review.author_association ||
-        github.event.issue.author_association) }}
-      # Whether the author of the issue or pull request that the mention is on has access.
-      ON_APPROVED: >-
-        ${{ contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),
-        github.event.issue.author_association || github.event.pull_request.author_association) }}
     permissions:
       contents: read
       pull-requests: read
@@ -91,22 +81,43 @@ jobs:
         if: env.MENTIONED != 'true'
         run: echo "No @claude mention in this event."
 
+      # Whether the mention's author, and the author of the issue or pull request it is on, can push to this
+      # repository. It asks the repository, not author_association: GitHub writes CONTRIBUTOR there for an
+      # organization member whose membership is private. A failed lookup fails the job.
+      - name: Check who can push to this repository
+        if: env.MENTIONED == 'true'
+        id: access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # A comment's or a review's author, or the issue's when the issue is the mention. In a comment's event
+          # github.event.issue is the thread, so the comment comes first.
+          BY: ${{ github.event.comment.user.login || github.event.review.user.login || github.event.issue.user.login }}
+          ON: ${{ github.event.issue.user.login || github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          # .permission folds maintain into write, and triage into read.
+          by=$(gh api "repos/$REPO/collaborators/$BY/permission" --jq .permission)
+          on=$(gh api "repos/$REPO/collaborators/$ON/permission" --jq .permission)
+          case $by in admin|write) echo "by=true" >> "$GITHUB_OUTPUT" ;; esac
+          case $on in admin|write) echo "on=true" >> "$GITHUB_OUTPUT" ;; esac
+
       - name: Not by someone with access, nothing to do
-        if: env.MENTIONED == 'true' && env.BY_APPROVED != 'true'
-        run: echo "The mention's author is not the repository's owner, a member of its organization or a collaborator."
+        if: env.MENTIONED == 'true' && steps.access.outputs.by != 'true'
+        run: echo "The mention's author can't push to this repository."
 
       - name: Refuse a thread opened by someone without access
-        if: env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED != 'true'
+        if: env.MENTIONED == 'true' && steps.access.outputs.by == 'true' && steps.access.outputs.on != 'true'
         env:
           OPENER: ${{ github.event.issue.user.login || github.event.pull_request.user.login }}
         run: |
-          echo "::error::Claude answers only on issues and pull requests opened by people with access to this repository. $OPENER opened this one, so their text would reach Claude. To have Claude act on it, open an issue yourself that says what it should do, and mention @claude there."
+          echo "::error::Claude answers only on issues and pull requests opened by people who can push to this repository. $OPENER opened this one, so their text would reach Claude. To have Claude act on it, open an issue yourself that says what it should do, and mention @claude there."
           exit 1
 
       # The action gives Claude the thread's comments and reviews by everyone unless include_comments_by_actor lists
       # whose to keep, and keeps them all if the list is empty: claude[bot] is always on it, so it never is.
       - name: List whose comments Claude may read
-        if: env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true'
+        if: env.MENTIONED == 'true' && steps.access.outputs.by == 'true' && steps.access.outputs.on == 'true'
         id: readable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,22 +126,22 @@ jobs:
           IS_PR: ${{ (github.event.issue.pull_request || github.event.pull_request) && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          approved='.[] | select(.user.login == "claude[bot]" or .author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | .user.login'
-          list="$RUNNER_TEMP/claude-readable-authors"
-          {
-            echo 'claude[bot]'
-            gh api --paginate "repos/$REPO/issues/$NUMBER/comments" --jq "$approved"
-            if [ "$IS_PR" = true ]; then
-              gh api --paginate "repos/$REPO/pulls/$NUMBER/comments" --jq "$approved"
-              gh api --paginate "repos/$REPO/pulls/$NUMBER/reviews" --jq "$approved"
-            fi
-          } > "$list"
-          authors=$(sort -u "$list" | paste -sd, -)
+          commenters="$RUNNER_TEMP/claude-commenters"
+          gh api --paginate "repos/$REPO/issues/$NUMBER/comments" --jq '.[].user.login' > "$commenters"
+          if [ "$IS_PR" = true ]; then
+            gh api --paginate "repos/$REPO/pulls/$NUMBER/comments" --jq '.[].user.login' >> "$commenters"
+            gh api --paginate "repos/$REPO/pulls/$NUMBER/reviews" --jq '.[].user.login' >> "$commenters"
+          fi
+          authors='claude[bot]'
+          while read -r login; do
+            permission=$(gh api "repos/$REPO/collaborators/$login/permission" --jq .permission)
+            case $permission in admin|write) authors="$authors,$login" ;; esac
+          done < <(sort -u "$commenters")
           echo "Claude reads the comments and reviews of: $authors"
           echo "authors=$authors" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
-        if: env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true'
+        if: env.MENTIONED == 'true' && steps.access.outputs.by == 'true' && steps.access.outputs.on == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
@@ -143,7 +154,7 @@ jobs:
       # public repository needs none, so the step is skipped there.
       - name: Let the action fetch the private repository
         if: >-
-          env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true' &&
+          env.MENTIONED == 'true' && steps.access.outputs.by == 'true' && steps.access.outputs.on == 'true' &&
           github.event.repository.private
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -152,7 +163,7 @@ jobs:
       # An empty list would let everyone's comments through, so Claude never starts without one.
       - name: Run Claude Code
         if: >-
-          env.MENTIONED == 'true' && env.BY_APPROVED == 'true' && env.ON_APPROVED == 'true' &&
+          env.MENTIONED == 'true' && steps.access.outputs.by == 'true' && steps.access.outputs.on == 'true' &&
           steps.readable.outputs.authors != ''
         id: claude
         uses: anthropics/claude-code-action@049c5bbf3a632cd986fcde8672f2286fd14b0589 # v1.0.294

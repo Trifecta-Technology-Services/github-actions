@@ -154,10 +154,11 @@ review everywhere takes one pull request in this repository.
 - **Gate on the repository's permission, not on `author_association`.** In an event payload GitHub reports an
   organization member whose membership is private as `CONTRIBUTOR`, not `MEMBER`. Gating the reviews on it
   (14/12/2026) skipped every pull request such a member opened, and the skipped checks read green. The
-  `Author access` job asks `repos/{repo}/collaborators/{login}/permission` instead, which counts access however it
-  was given. A failed lookup fails that job, so the run reads red rather than green. The comment filters
-  (`APPROVED_AUTHORS`, and `approved` in `code-review.yml` and `mention.yml`) and `mention.yml`'s mention checks
-  still match `author_association`, so they leave out a private member's comments and mentions.
+  workflows ask `repos/{repo}/collaborators/{login}/permission` instead, which counts access however it was given,
+  and admit admin, maintain or write. The reviews' `Author access` job asks it for the author and for everyone who
+  has commented, and lists those who can push as the only people whose comments the review reads. `mention.yml`
+  asks it for the mention's author, the thread's author and the commenters. A failed lookup fails the job, so the
+  run reads red rather than green.
 - **`github.repository` is the caller's repository.** Inside a called workflow, `github.repository` names the
   repository under review, not this one. The fork condition and `actions/checkout` both rely on that.
 - **Keep `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"`.** A background subagent still running when Claude's turn
